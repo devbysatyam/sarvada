@@ -117,6 +117,7 @@ export interface AdmissionJourneyContext {
   referenceNumber?: string;
   distanceKm?: number;
   calculatedPoints?: number;
-  language?: "en" | "hi";
+  language?: string;
+  languageName?: string;
 }
 

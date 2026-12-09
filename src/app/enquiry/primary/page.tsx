@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import AntiSpamCaptcha from "@/components/AntiSpamCaptcha";
+import { validateIndianPhone, validatePersonName, validateMessage } from "@/lib/validation";
 
 const WEBHOOK_URL = process.env.NEXT_PUBLIC_GOOGLE_WEBHOOK_URL || "";
 const PHONE = "+919999439422";
@@ -29,6 +30,8 @@ export default function PrimaryEnquiryPage() {
   const [isCaptchaVerified, setIsCaptchaVerified] = useState(false);
   const [refNumber, setRefNumber] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState({
     parentName: "",
     studentName: "",
@@ -37,6 +40,28 @@ export default function PrimaryEnquiryPage() {
     phone: "",
     message: "",
   });
+
+  const validateField = (key: string, val: string): string | undefined => {
+    if (key === "parentName") return validatePersonName(val, "Parent / Guardian Name").error;
+    if (key === "studentName") return validatePersonName(val, "Student Name").error;
+    if (key === "phone") return validateIndianPhone(val).error;
+    if (key === "message") return validateMessage(val, { required: false, minLength: 2, label: "Message" }).error;
+    return undefined;
+  };
+
+  const handleFieldChange = (key: keyof typeof form, val: string) => {
+    setForm((prev) => ({ ...prev, [key]: val }));
+    if (touched[key] || fieldErrors[key]) {
+      setFieldErrors((prev) => ({ ...prev, [key]: validateField(key, val) || "" }));
+    }
+  };
+
+  const handleFieldBlur = (key: keyof typeof form) => {
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    setFieldErrors((prev) => ({ ...prev, [key]: validateField(key, form[key]) || "" }));
+  };
+
+  const phoneCheck = form.phone.trim() ? validateIndianPhone(form.phone) : null;
   const formRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -53,35 +78,59 @@ export default function PrimaryEnquiryPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage("");
+    setTouched({ parentName: true, studentName: true, phone: true, message: true });
 
-    if (!isCaptchaVerified) {
-      setErrorMessage("Please complete the human verification question below.");
+    const pRes = validatePersonName(form.parentName, "Parent / Guardian Name");
+    const sRes = validatePersonName(form.studentName, "Student Name");
+    const phRes = validateIndianPhone(form.phone);
+    const mRes = validateMessage(form.message, { required: false, minLength: 2, label: "Message" });
+
+    const errs: Record<string, string> = {};
+    if (!pRes.valid && pRes.error) errs.parentName = pRes.error;
+    if (!sRes.valid && sRes.error) errs.studentName = sRes.error;
+    if (!phRes.valid && phRes.error) errs.phone = phRes.error;
+    if (!mRes.valid && mRes.error) errs.message = mRes.error;
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setErrorMessage(Object.values(errs)[0]);
+      setStatus("error");
       return;
     }
 
+    if (!isCaptchaVerified) {
+      setErrorMessage("Please complete the human verification question below.");
+      setStatus("error");
+      return;
+    }
+
+    setFieldErrors({});
     setStatus("submitting");
     try {
       const res = await fetch("/api/enquiry/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentName: form.studentName,
-          parentName: form.parentName,
-          phone: form.phone,
+          studentName: sRes.sanitized,
+          parentName: pRes.sanitized,
+          phone: phRes.normalized,
           grade: form.applyingFor,
-          message: `Current class: ${form.currentClass}. ${form.message || ""}`,
+          message: `Current class: ${form.currentClass}. ${mRes.sanitized}`,
           source: "Primary_Landing_Page",
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (data.fieldErrors) setFieldErrors(data.fieldErrors);
         throw new Error(data.error || "Submission failed. Please try again.");
       }
 
       setRefNumber(data.referenceNumber || "");
       setStatus("success");
       setForm({ parentName: "", studentName: "", currentClass: "Pre-Class 1", applyingFor: "Class 1", phone: "", message: "" });
+      setTouched({});
+      setFieldErrors({});
     } catch (err: any) {
       console.error("Primary enquiry error:", err);
       setErrorMessage(err.message || "Failed to submit enquiry.");
@@ -235,27 +284,42 @@ export default function PrimaryEnquiryPage() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form onSubmit={handleSubmit} noValidate className="space-y-5">
                   {[
                     { label: "Parent / Guardian Name *", key: "parentName",  type: "text", ph: "Your full name" },
                     { label: "Student Name *",           key: "studentName", type: "text", ph: "Student's full name" },
-                    { label: "Contact Phone *",          key: "phone",       type: "tel",  ph: "+91 XXXXX XXXXX" },
-                  ].map(f => (
+                    { label: "Contact Phone *",          key: "phone",       type: "tel",  ph: "+91 98765 43210" },
+                  ].map(f => {
+                    const err = fieldErrors[f.key];
+                    const isPhoneOk = f.key === "phone" && phoneCheck?.valid;
+                    return (
                     <div key={f.key}>
                       <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "#1e40af" }}>
                         {f.label}
                       </label>
                       <input
                         required type={f.type} placeholder={f.ph}
+                        inputMode={f.type === "tel" ? "tel" : undefined}
+                        maxLength={f.key === "phone" ? 16 : 80}
                         value={(form as any)[f.key]}
-                        onChange={e => setForm(prev => ({ ...prev, [f.key]: e.target.value }))}
+                        onChange={e => handleFieldChange(f.key as keyof typeof form, e.target.value)}
+                        onBlur={() => handleFieldBlur(f.key as keyof typeof form)}
                         className="w-full px-4 py-3 rounded-xl border-2 text-sm outline-none transition-colors"
-                        style={{ borderColor: "#bfdbfe", background: "#eff6ff" }}
-                        onFocus={e => (e.target.style.borderColor = "#3b82f6")}
-                        onBlur={e  => (e.target.style.borderColor = "#bfdbfe")}
+                        style={{
+                          borderColor: err ? "#dc2626" : isPhoneOk ? "#059669" : "#bfdbfe",
+                          background: "#eff6ff"
+                        }}
+                        onFocus={e => { if (!err) e.target.style.borderColor = "#3b82f6"; }}
                       />
+                      {err ? (
+                        <p className="text-red-600 text-xs font-medium mt-1">{err}</p>
+                      ) : isPhoneOk ? (
+                        <p className="text-emerald-700 text-xs font-medium mt-1">Valid: {phoneCheck.formatted}</p>
+                      ) : f.key === "phone" ? (
+                        <p className="text-[11px] text-blue-800/70 mt-1">10-digit Indian mobile starting with 6–9</p>
+                      ) : null}
                     </div>
-                  ))}
+                  )})}
 
                   <div className="grid grid-cols-2 gap-4">
                     {[

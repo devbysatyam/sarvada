@@ -6,6 +6,7 @@ import {
   AdmissionJourneyContext,
   JourneyStage,
 } from "@/lib/admission-knowledge";
+import { getLanguageProfile } from "@/lib/language-detect";
 
 interface Message {
   id: string;
@@ -359,7 +360,7 @@ export default function AdmissionChatbot({
       content:
         `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School**.\n\n` +
         `I am your **AI Admission Counselor** for Session ${SCHOOL_INFO.currentAcademicSession} & ${SCHOOL_INFO.upcomingAcademicSession}.\n\n` +
-        `How can I assist you with your child's schooling today? You can ask in **English or हिंदी**!`,
+        `How can I assist you with your child's schooling today? Feel free to write in **English, Hindi, Hinglish, or your preferred language** — I will automatically reply in your language!`,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
   ]);
@@ -369,6 +370,7 @@ export default function AdmissionChatbot({
   const [sessionContext, setSessionContext] = useState<AdmissionJourneyContext>({
     stage: "DISCOVERY",
     language: "en",
+    languageName: "English",
   });
   const [suggestedActions, setSuggestedActions] = useState<string[]>([
     "Check Age Eligibility",
@@ -470,7 +472,7 @@ export default function AdmissionChatbot({
 
     try {
       const recognition = new SpeechRec();
-      recognition.lang = sessionContext.language === "hi" ? "hi-IN" : "en-IN";
+      recognition.lang = getLanguageProfile(sessionContext.language).speechLang;
       recognition.continuous = false;
       recognition.interimResults = false;
 
@@ -527,11 +529,11 @@ export default function AdmissionChatbot({
         content:
           `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School**.\n\n` +
           `I am your **AI Admission Counselor** for Session ${SCHOOL_INFO.currentAcademicSession} & ${SCHOOL_INFO.upcomingAcademicSession}.\n\n` +
-          `How can I assist you with your child's schooling today? You can ask in **English or हिंदी**!`,
+          `How can I assist you with your child's schooling today? Feel free to write in **English, Hindi, Hinglish, or your preferred language** — I will automatically reply in your language!`,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
     ]);
-    setSessionContext({ stage: "DISCOVERY", language: "en" });
+    setSessionContext({ stage: "DISCOVERY", language: "en", languageName: "English" });
     setSuggestedActions([
       "Check Age Eligibility",
       "What documents are required?",
@@ -638,7 +640,7 @@ export default function AdmissionChatbot({
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               <span className="text-[10.5px] text-slate-400 font-normal truncate">
-                Session 2026-27 · English / हिंदी
+                Session 2026-27 · {sessionContext.languageName || "Auto Language"}
               </span>
             </div>
           </div>
@@ -961,8 +963,8 @@ export default function AdmissionChatbot({
             type="text"
             placeholder={
               isListening
-                ? "Listening... Speak in Hindi or English"
-                : "Ask in English or हिंदी (e.g. 3rd class admission)..."
+                ? "Listening... Speak in any language"
+                : "Ask in English, Hindi, Hinglish, or any language..."
             }
             value={input}
             onChange={(e) => setInput(e.target.value)}

@@ -12,6 +12,7 @@ import {
 import { db, ensureAuth } from "./firebase";
 import { pushEnquiryToSkool24 } from "./skool24";
 import { createFirestoreDocument, fetchFirestoreCollection, updateFirestoreDocument } from "./firebase-rest";
+import { validateIndianPhone, normalizeIndianPhone10 } from "./validation";
 import {
   collection,
   addDoc,
@@ -261,6 +262,17 @@ export interface LeadSubmissionData {
  */
 export async function submitAdmissionLead(data: LeadSubmissionData) {
   try {
+    const phoneCheck = validateIndianPhone(data.phone || "");
+    if (!phoneCheck.valid) {
+      return {
+        success: false,
+        error: phoneCheck.error || "Invalid Indian mobile number.",
+        message:
+          phoneCheck.error ||
+          "Please provide a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.",
+      };
+    }
+
     const year = new Date().getFullYear();
     const rand = Math.floor(1000 + Math.random() * 9000);
     const referenceNumber = `SMS-ADM-${year}-${rand}`;
@@ -271,7 +283,7 @@ export async function submitAdmissionLead(data: LeadSubmissionData) {
       parentName: data.parentName.trim(),
       fatherName: (data.fatherName || data.parentName || "").trim(),
       motherName: (data.motherName || "").trim(),
-      phone: data.phone.trim(),
+      phone: phoneCheck.normalized,
       grade: data.grade.trim(),
       dob: data.dob || "",
       email: data.email?.trim() || "",
@@ -391,11 +403,11 @@ export async function submitAdmissionLead(data: LeadSubmissionData) {
  */
 export async function findExistingLeads(phone: string): Promise<any[]> {
   try {
-    const cleanPhone = phone.trim().replace(/\D/g, "").slice(-10);
-    if (!/^[6-9]\d{9}$/.test(cleanPhone)) return [];
+    const cleanPhone = normalizeIndianPhone10(phone);
+    if (!cleanPhone) return [];
 
     const all = await fetchFirestoreCollection("admissions_leads");
-    return all.filter((l) => (l.phone || "").replace(/\D/g, "").slice(-10) === cleanPhone);
+    return all.filter((l) => normalizeIndianPhone10(l.phone || "") === cleanPhone);
   } catch (err) {
     console.warn("findExistingLeads warning:", err);
     return [];
@@ -412,11 +424,11 @@ export async function checkApplicationStatus(queryParam: string) {
 
     const all = await fetchFirestoreCollection("admissions_leads");
     const cleanLower = clean.toLowerCase();
-    const cleanPhone = clean.replace(/\D/g, "").slice(-10);
+    const cleanPhone = normalizeIndianPhone10(clean);
 
     const matches = all.filter((r) => {
       if (r.referenceNumber && r.referenceNumber.toLowerCase() === cleanLower) return true;
-      if (cleanPhone && (r.phone || "").replace(/\D/g, "").slice(-10) === cleanPhone) return true;
+      if (cleanPhone && normalizeIndianPhone10(r.phone || "") === cleanPhone) return true;
       return false;
     });
 

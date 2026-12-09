@@ -6,6 +6,7 @@ import { db } from "@/lib/firebase";
 import AdmissionChatbot from "@/components/AdmissionChatbot";
 import AntiSpamCaptcha from "@/components/AntiSpamCaptcha";
 import { REQUIRED_DOCUMENTS, DOE_AGE_CRITERIA } from "@/lib/admission-knowledge";
+import { validateIndianPhone, validatePersonName, validateMessage } from "@/lib/validation";
 
 export default function AdmissionsPage() {
   const [admissionSettings, setAdmissionSettings] = useState({
@@ -30,6 +31,30 @@ export default function AdmissionsPage() {
   const [leadRefNumber, setLeadRefNumber] = useState("");
   const [isCaptchaVerified, setIsCaptchaVerified] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+
+  const validateSingle = (key: string, val: string): string | undefined => {
+    if (key === "studentName") return validatePersonName(val, "Student Name").error;
+    if (key === "parentName") return validatePersonName(val, "Parent Name").error;
+    if (key === "phone") return validateIndianPhone(val).error;
+    if (key === "message") return validateMessage(val, { required: false, minLength: 2, label: "Message" }).error;
+    return undefined;
+  };
+
+  const handleFieldChange = (key: keyof typeof formData, val: string) => {
+    setFormData((prev) => ({ ...prev, [key]: val }));
+    if (touched[key] || fieldErrors[key]) {
+      setFieldErrors((prev) => ({ ...prev, [key]: validateSingle(key, val) || "" }));
+    }
+  };
+
+  const handleFieldBlur = (key: keyof typeof formData) => {
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    setFieldErrors((prev) => ({ ...prev, [key]: validateSingle(key, formData[key]) || "" }));
+  };
+
+  const phoneCheck = formData.phone.trim() ? validateIndianPhone(formData.phone) : null;
 
   useEffect(() => {
     const unsubscribe = onSnapshot(doc(db, "settings", "admissions"), (snapshot) => {
@@ -43,12 +68,32 @@ export default function AdmissionsPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage("");
+    setTouched({ studentName: true, parentName: true, phone: true, message: true });
+
+    const sErr = validatePersonName(formData.studentName, "Student Name");
+    const pErr = validatePersonName(formData.parentName, "Parent Name");
+    const phErr = validateIndianPhone(formData.phone);
+    const mErr = validateMessage(formData.message, { required: false, minLength: 2, label: "Message" });
+
+    const errs: Record<string, string> = {};
+    if (!sErr.valid && sErr.error) errs.studentName = sErr.error;
+    if (!pErr.valid && pErr.error) errs.parentName = pErr.error;
+    if (!phErr.valid && phErr.error) errs.phone = phErr.error;
+    if (!mErr.valid && mErr.error) errs.message = mErr.error;
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setErrorMessage(Object.values(errs)[0]);
+      setStatus("error");
+      return;
+    }
 
     if (!isCaptchaVerified) {
       setErrorMessage("Please complete the human verification question below.");
       return;
     }
 
+    setFieldErrors({});
     setStatus("submitting");
 
     try {
@@ -56,23 +101,26 @@ export default function AdmissionsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentName: formData.studentName,
-          parentName: formData.parentName,
-          phone: formData.phone,
+          studentName: sErr.sanitized,
+          parentName: pErr.sanitized,
+          phone: phErr.normalized,
           grade: formData.grade,
-          message: formData.message,
+          message: mErr.sanitized,
           source: "Admissions_Page_Form",
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (data.fieldErrors) setFieldErrors(data.fieldErrors);
         throw new Error(data.error || "Submission failed. Please try again.");
       }
 
       setLeadRefNumber(data.referenceNumber || "");
       setStatus("success");
       setFormData({ studentName: "", parentName: "", phone: "", grade: "Nursery", message: "" });
+      setTouched({});
+      setFieldErrors({});
       setTimeout(() => setStatus("idle"), 10000);
     } catch (error: any) {
       console.error("Submission error:", error);
@@ -339,7 +387,7 @@ export default function AdmissionsPage() {
                     </p>
                   </div>
                 ) : (
-                  <form onSubmit={handleSubmit} className="space-y-4">
+                  <form onSubmit={handleSubmit} noValidate className="space-y-4">
                     <div className="space-y-1">
                       <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">
                         Student Name *
@@ -347,11 +395,18 @@ export default function AdmissionsPage() {
                       <input
                         required
                         type="text"
+                        maxLength={80}
                         placeholder="Enter student's full name"
                         value={formData.studentName}
-                        onChange={(e) => setFormData({ ...formData, studentName: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-surface-container-lowest border border-surface-variant focus:border-primary outline-none font-body-sm text-sm"
+                        onChange={(e) => handleFieldChange("studentName", e.target.value)}
+                        onBlur={() => handleFieldBlur("studentName")}
+                        className={`w-full px-3 py-2.5 bg-surface-container-lowest border outline-none font-body-sm text-sm ${
+                          fieldErrors.studentName ? "border-red-500" : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.studentName && (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.studentName}</p>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">
@@ -360,11 +415,18 @@ export default function AdmissionsPage() {
                       <input
                         required
                         type="text"
+                        maxLength={80}
                         placeholder="Enter parent's full name"
                         value={formData.parentName}
-                        onChange={(e) => setFormData({ ...formData, parentName: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-surface-container-lowest border border-surface-variant focus:border-primary outline-none font-body-sm text-sm"
+                        onChange={(e) => handleFieldChange("parentName", e.target.value)}
+                        onBlur={() => handleFieldBlur("parentName")}
+                        className={`w-full px-3 py-2.5 bg-surface-container-lowest border outline-none font-body-sm text-sm ${
+                          fieldErrors.parentName ? "border-red-500" : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.parentName && (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.parentName}</p>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">
@@ -373,11 +435,27 @@ export default function AdmissionsPage() {
                       <input
                         required
                         type="tel"
+                        inputMode="tel"
+                        maxLength={16}
                         placeholder="Enter 10-digit mobile number"
                         value={formData.phone}
-                        onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        className="w-full px-3 py-2.5 bg-surface-container-lowest border border-surface-variant focus:border-primary outline-none font-body-sm text-sm"
+                        onChange={(e) => handleFieldChange("phone", e.target.value)}
+                        onBlur={() => handleFieldBlur("phone")}
+                        className={`w-full px-3 py-2.5 bg-surface-container-lowest border outline-none font-body-sm text-sm ${
+                          fieldErrors.phone
+                            ? "border-red-500"
+                            : phoneCheck?.valid
+                            ? "border-emerald-600"
+                            : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.phone ? (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.phone}</p>
+                      ) : phoneCheck?.valid ? (
+                        <p className="text-emerald-700 text-[11px] font-medium">Valid: {phoneCheck.formatted}</p>
+                      ) : (
+                        <p className="text-[10px] text-on-surface-variant/75">10-digit Indian mobile starting with 6–9</p>
+                      )}
                     </div>
                     <div className="space-y-1">
                       <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">
@@ -404,11 +482,18 @@ export default function AdmissionsPage() {
                       </label>
                       <textarea
                         rows={2}
+                        maxLength={2000}
                         placeholder="Any additional information"
                         value={formData.message}
-                        onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                        className="w-full px-3 py-2 bg-surface-container-lowest border border-surface-variant focus:border-primary outline-none font-body-sm text-sm resize-none"
+                        onChange={(e) => handleFieldChange("message", e.target.value)}
+                        onBlur={() => handleFieldBlur("message")}
+                        className={`w-full px-3 py-2 bg-surface-container-lowest border outline-none font-body-sm text-sm resize-none ${
+                          fieldErrors.message ? "border-red-500" : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.message && (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.message}</p>
+                      )}
                     </div>
 
                     {/* Anti-Spam Verification */}
@@ -416,12 +501,12 @@ export default function AdmissionsPage() {
 
                     <button
                       type="submit"
-                      disabled={status === "submitting" || !isCaptchaVerified}
+                      disabled={status === "submitting"}
                       className="w-full bg-primary text-on-primary py-3.5 font-label-caps uppercase tracking-widest hover:bg-secondary transition-all disabled:opacity-50 text-xs font-bold cursor-pointer"
                     >
                       {status === "submitting" ? "Syncing to CRM..." : "Submit Inquiry"}
                     </button>
-                    {status === "error" && (
+                    {(status === "error" || errorMessage) && (
                       <p className="text-red-600 text-xs text-center font-bold">
                         {errorMessage || "Error submitting. Please call +91 99994 39422."}
                       </p>

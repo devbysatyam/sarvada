@@ -6,6 +6,8 @@
  * School: SARVADA MODERN SECONDARY SCHOOL (ID: 57, Session: 9)
  */
 
+import { normalizeIndianPhone10 } from "./validation";
+
 export interface Skool24LeadInput {
   studentName: string;
   fatherName?: string;
@@ -151,7 +153,7 @@ export async function pushEnquiryToSkool24(
       ""
     ).replace(/[^a-zA-Z ]/g, "").slice(0, 50);
     const motherName = (lead.motherName?.trim() || "").replace(/[^a-zA-Z ]/g, "").slice(0, 50);
-    const cleanPhone = (lead.phone || "").replace(/\D/g, "").slice(-10) || "9999439422";
+    const cleanPhone = normalizeIndianPhone10(lead.phone) || "9999439422";
     const dob = normalizeDOB(lead.dob);
     const classId = resolveSkool24ClassId(lead.grade);
     const gender = lead.gender?.toLowerCase().includes("f") ? "Female" : "Male";

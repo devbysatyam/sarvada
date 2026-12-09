@@ -1,13 +1,19 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import AdmissionChatbot from "./AdmissionChatbot";
+import {
+  validateContactSubmission,
+  validateIndianPhone,
+  validatePersonName,
+  validateMessage,
+} from "@/lib/validation";
 
 const PHONE = "+919999439422";
 const PHONE_DISPLAY = "+91 99994 39422";
-const WEBHOOK_URL = process.env.NEXT_PUBLIC_GOOGLE_WEBHOOK_URL || "";
 
 type FormStatus = "idle" | "submitting" | "success" | "error";
+type FloatingField = "name" | "phone" | "subject" | "message";
 
 export default function FloatingContact() {
   const [isOpen, setIsOpen] = useState(false);
@@ -20,6 +26,9 @@ export default function FloatingContact() {
     subject: "General Inquiry",
     message: "",
   });
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FloatingField, string>>>({});
+  const [touched, setTouched] = useState<Partial<Record<FloatingField, boolean>>>({});
+  const [serverError, setServerError] = useState("");
 
   // Close on outside click
   useEffect(() => {
@@ -43,23 +52,85 @@ export default function FloatingContact() {
     };
   }, [showForm, showChatbot]);
 
+  const validateField = (field: FloatingField, value: string): string | undefined => {
+    switch (field) {
+      case "name":
+        return validatePersonName(value, "Your Name").error;
+      case "phone":
+        return validateIndianPhone(value).error;
+      case "message":
+        return validateMessage(value, { required: false, minLength: 5, label: "Message" }).error;
+      default:
+        return undefined;
+    }
+  };
+
+  const handleFieldChange = (field: FloatingField, value: string) => {
+    setForm((f) => ({ ...f, [field]: value }));
+    if (touched[field] || fieldErrors[field]) {
+      setFieldErrors((prev) => ({ ...prev, [field]: validateField(field, value) }));
+    }
+  };
+
+  const handleBlur = (field: FloatingField) => {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+    setFieldErrors((prev) => ({ ...prev, [field]: validateField(field, form[field]) }));
+  };
+
+  const phoneCheck = form.phone.trim() ? validateIndianPhone(form.phone) : null;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setServerError("");
+    setTouched({ name: true, phone: true, subject: true, message: true });
+
+    const validation = validateContactSubmission({
+      name: form.name,
+      phone: form.phone,
+      subject: form.subject,
+      message: form.message,
+      requireEmail: false,
+      requireMessage: false,
+      minMessageLength: 5,
+    });
+
+    if (!validation.valid) {
+      setFieldErrors(validation.errors);
+      setServerError(Object.values(validation.errors)[0] || "Please check your details.");
+      return;
+    }
+
+    setFieldErrors({});
     setStatus("submitting");
     try {
-      await fetch(WEBHOOK_URL, {
+      const res = await fetch("/api/contact/submit", {
         method: "POST",
-        mode: "no-cors",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, formType: "FloatingContact" }),
+        body: JSON.stringify({
+          name: validation.data.name,
+          phone: validation.data.phone,
+          subject: validation.data.subject,
+          message: validation.data.message,
+          formType: "FloatingContact",
+        }),
       });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        if (data.fieldErrors) setFieldErrors(data.fieldErrors);
+        throw new Error(data.error || "Failed to send message.");
+      }
+
       setStatus("success");
       setForm({ name: "", phone: "", subject: "General Inquiry", message: "" });
+      setTouched({});
+      setFieldErrors({});
       setTimeout(() => {
         setStatus("idle");
         setShowForm(false);
       }, 3000);
-    } catch {
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : "";
+      setServerError(errMsg || "Failed to send. Please call us directly.");
       setStatus("error");
     }
   };
@@ -121,7 +192,7 @@ export default function FloatingContact() {
                   </p>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-4">
+                <form onSubmit={handleSubmit} noValidate className="space-y-4">
                   <div className="grid grid-cols-2 gap-4">
                     <div className="col-span-2 space-y-1">
                       <label className="font-label-caps text-[9px] text-on-surface-variant uppercase tracking-widest">
@@ -130,11 +201,19 @@ export default function FloatingContact() {
                       <input
                         required
                         type="text"
+                        maxLength={80}
                         placeholder="Full name"
                         value={form.name}
-                        onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                        className="w-full px-3 py-2.5 text-sm bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-colors"
+                        onChange={(e) => handleFieldChange("name", e.target.value)}
+                        onBlur={() => handleBlur("name")}
+                        aria-invalid={Boolean(fieldErrors.name)}
+                        className={`w-full px-3 py-2.5 text-sm bg-surface-container border outline-none font-body-sm transition-colors ${
+                          fieldErrors.name ? "border-red-500" : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.name && (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.name}</p>
+                      )}
                     </div>
                     <div className="col-span-2 space-y-1">
                       <label className="font-label-caps text-[9px] text-on-surface-variant uppercase tracking-widest">
@@ -143,11 +222,32 @@ export default function FloatingContact() {
                       <input
                         required
                         type="tel"
-                        placeholder="+91 XXXXX XXXXX"
+                        inputMode="tel"
+                        maxLength={16}
+                        placeholder="+91 98765 43210"
                         value={form.phone}
-                        onChange={(e) => setForm((f) => ({ ...f, phone: e.target.value }))}
-                        className="w-full px-3 py-2.5 text-sm bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-colors"
+                        onChange={(e) => handleFieldChange("phone", e.target.value)}
+                        onBlur={() => handleBlur("phone")}
+                        aria-invalid={Boolean(fieldErrors.phone)}
+                        className={`w-full px-3 py-2.5 text-sm bg-surface-container border outline-none font-body-sm transition-colors ${
+                          fieldErrors.phone
+                            ? "border-red-500"
+                            : phoneCheck?.valid
+                            ? "border-emerald-600"
+                            : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.phone ? (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.phone}</p>
+                      ) : phoneCheck?.valid ? (
+                        <p className="text-emerald-700 text-[11px] font-medium">
+                          Valid: {phoneCheck.formatted}
+                        </p>
+                      ) : (
+                        <p className="text-[10px] text-on-surface-variant/75">
+                          10-digit Indian mobile starting with 6–9
+                        </p>
+                      )}
                     </div>
                     <div className="col-span-2 space-y-1">
                       <label className="font-label-caps text-[9px] text-on-surface-variant uppercase tracking-widest">
@@ -155,7 +255,7 @@ export default function FloatingContact() {
                       </label>
                       <select
                         value={form.subject}
-                        onChange={(e) => setForm((f) => ({ ...f, subject: e.target.value }))}
+                        onChange={(e) => handleFieldChange("subject", e.target.value)}
                         className="w-full px-3 py-2.5 text-sm bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm"
                       >
                         {["General Inquiry", "Admissions", "Fee Structure", "Academic Query", "Other"].map((s) => (
@@ -169,17 +269,24 @@ export default function FloatingContact() {
                       </label>
                       <textarea
                         rows={3}
+                        maxLength={2000}
                         placeholder="How can we help you?"
                         value={form.message}
-                        onChange={(e) => setForm((f) => ({ ...f, message: e.target.value }))}
-                        className="w-full px-3 py-2.5 text-sm bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm resize-none transition-colors"
+                        onChange={(e) => handleFieldChange("message", e.target.value)}
+                        onBlur={() => handleBlur("message")}
+                        className={`w-full px-3 py-2.5 text-sm bg-surface-container border outline-none font-body-sm resize-none transition-colors ${
+                          fieldErrors.message ? "border-red-500" : "border-surface-variant focus:border-primary"
+                        }`}
                       />
+                      {fieldErrors.message && (
+                        <p className="text-red-600 text-[11px] font-medium">{fieldErrors.message}</p>
+                      )}
                     </div>
                   </div>
 
-                  {status === "error" && (
-                    <p className="text-error text-xs text-center font-medium">
-                      Failed to send. Please call us directly.
+                  {(status === "error" || serverError) && (
+                    <p className="text-red-600 text-xs text-center font-medium">
+                      {serverError || "Failed to send. Please call us directly."}
                     </p>
                   )}
 

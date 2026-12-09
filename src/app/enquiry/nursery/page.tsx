@@ -5,6 +5,7 @@ import Link from "next/link";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import AntiSpamCaptcha from "@/components/AntiSpamCaptcha";
+import { validateIndianPhone, validatePersonName, validateChildDOB, validateMessage } from "@/lib/validation";
 
 const WEBHOOK_URL = process.env.NEXT_PUBLIC_GOOGLE_WEBHOOK_URL || "";
 const PHONE = "+919999439422";
@@ -32,6 +33,8 @@ export default function NurseryEnquiryPage() {
   const [isCaptchaVerified, setIsCaptchaVerified] = useState(false);
   const [refNumber, setRefNumber] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [form, setForm] = useState({
     parentName: "",
     childName: "",
@@ -40,6 +43,29 @@ export default function NurseryEnquiryPage() {
     classApplying: "Playgroup (Age 2-3)",
     message: "",
   });
+
+  const validateField = (key: string, val: string): string | undefined => {
+    if (key === "parentName") return validatePersonName(val, "Parent / Guardian Name").error;
+    if (key === "childName") return validatePersonName(val, "Child's Name").error;
+    if (key === "childDOB") return validateChildDOB(val, { required: true, minAgeYears: 1.5, maxAgeYears: 9 }).error;
+    if (key === "phone") return validateIndianPhone(val).error;
+    if (key === "message") return validateMessage(val, { required: false, minLength: 2, label: "Message" }).error;
+    return undefined;
+  };
+
+  const handleFieldChange = (key: keyof typeof form, val: string) => {
+    setForm((f) => ({ ...f, [key]: val }));
+    if (touched[key] || fieldErrors[key]) {
+      setFieldErrors((prev) => ({ ...prev, [key]: validateField(key, val) || "" }));
+    }
+  };
+
+  const handleFieldBlur = (key: keyof typeof form) => {
+    setTouched((prev) => ({ ...prev, [key]: true }));
+    setFieldErrors((prev) => ({ ...prev, [key]: validateField(key, form[key]) || "" }));
+  };
+
+  const phoneCheck = form.phone.trim() ? validateIndianPhone(form.phone) : null;
   const formRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -56,36 +82,62 @@ export default function NurseryEnquiryPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage("");
+    setTouched({ parentName: true, childName: true, childDOB: true, phone: true, message: true });
 
-    if (!isCaptchaVerified) {
-      setErrorMessage("Please complete the human verification question below.");
+    const pRes = validatePersonName(form.parentName, "Parent / Guardian Name");
+    const cRes = validatePersonName(form.childName, "Child's Name");
+    const dRes = validateChildDOB(form.childDOB, { required: true, minAgeYears: 1.5, maxAgeYears: 9 });
+    const phRes = validateIndianPhone(form.phone);
+    const mRes = validateMessage(form.message, { required: false, minLength: 2, label: "Message" });
+
+    const errs: Record<string, string> = {};
+    if (!pRes.valid && pRes.error) errs.parentName = pRes.error;
+    if (!cRes.valid && cRes.error) errs.childName = cRes.error;
+    if (!dRes.valid && dRes.error) errs.childDOB = dRes.error;
+    if (!phRes.valid && phRes.error) errs.phone = phRes.error;
+    if (!mRes.valid && mRes.error) errs.message = mRes.error;
+
+    if (Object.keys(errs).length > 0) {
+      setFieldErrors(errs);
+      setErrorMessage(Object.values(errs)[0]);
+      setStatus("error");
       return;
     }
 
+    if (!isCaptchaVerified) {
+      setErrorMessage("Please complete the human verification question below.");
+      setStatus("error");
+      return;
+    }
+
+    setFieldErrors({});
     setStatus("submitting");
     try {
       const res = await fetch("/api/enquiry/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          studentName: form.childName,
-          parentName: form.parentName,
-          childDOB: form.childDOB,
-          phone: form.phone,
+          studentName: cRes.sanitized,
+          parentName: pRes.sanitized,
+          childDOB: dRes.sanitized,
+          phone: phRes.normalized,
           grade: form.classApplying,
-          message: form.message,
+          message: mRes.sanitized,
           source: "Nursery_Landing_Page",
         }),
       });
 
       const data = await res.json();
       if (!res.ok || !data.success) {
+        if (data.fieldErrors) setFieldErrors(data.fieldErrors);
         throw new Error(data.error || "Submission failed. Please try again.");
       }
 
       setRefNumber(data.referenceNumber || "");
       setStatus("success");
       setForm({ parentName: "", childName: "", childDOB: "", phone: "", classApplying: "Playgroup (Age 2-3)", message: "" });
+      setTouched({});
+      setFieldErrors({});
     } catch (err: any) {
       console.error("Nursery form error:", err);
       setErrorMessage(err.message || "Something went wrong.");
@@ -252,13 +304,16 @@ export default function NurseryEnquiryPage() {
                   </button>
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form onSubmit={handleSubmit} noValidate className="space-y-5">
                   {[
                     { label: "Parent / Guardian Name *", key: "parentName", type: "text", placeholder: "Your full name" },
                     { label: "Child's Name *",           key: "childName",  type: "text", placeholder: "Child's full name" },
                     { label: "Child's Date of Birth *",  key: "childDOB",   type: "date", placeholder: "" },
-                    { label: "Phone Number *",           key: "phone",      type: "tel",  placeholder: "+91 XXXXX XXXXX" },
-                  ].map(field => (
+                    { label: "Phone Number *",           key: "phone",      type: "tel",  placeholder: "+91 98765 43210" },
+                  ].map(field => {
+                    const err = fieldErrors[field.key];
+                    const isPhoneOk = field.key === "phone" && phoneCheck?.valid;
+                    return (
                     <div key={field.key}>
                       <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "#92400e" }}>
                         {field.label}
@@ -266,16 +321,28 @@ export default function NurseryEnquiryPage() {
                       <input
                         required
                         type={field.type}
+                        inputMode={field.type === "tel" ? "tel" : undefined}
+                        maxLength={field.key === "phone" ? 16 : 80}
                         placeholder={field.placeholder}
                         value={(form as any)[field.key]}
-                        onChange={e => setForm(f => ({ ...f, [field.key]: e.target.value }))}
+                        onChange={e => handleFieldChange(field.key as keyof typeof form, e.target.value)}
+                        onBlur={() => handleFieldBlur(field.key as keyof typeof form)}
                         className="w-full px-4 py-3 rounded-xl border-2 text-sm outline-none transition-colors"
-                        style={{ borderColor: "#fde68a", background: "#fffbeb" }}
-                        onFocus={e => (e.target.style.borderColor = "#f59e0b")}
-                        onBlur={e  => (e.target.style.borderColor = "#fde68a")}
+                        style={{
+                          borderColor: err ? "#dc2626" : isPhoneOk ? "#059669" : "#fde68a",
+                          background: "#fffbeb"
+                        }}
+                        onFocus={e => { if (!err) e.target.style.borderColor = "#f59e0b"; }}
                       />
+                      {err ? (
+                        <p className="text-red-600 text-xs font-medium mt-1">{err}</p>
+                      ) : isPhoneOk ? (
+                        <p className="text-emerald-700 text-xs font-medium mt-1">Valid: {phoneCheck.formatted}</p>
+                      ) : field.key === "phone" ? (
+                        <p className="text-[11px] text-amber-800/70 mt-1">10-digit Indian mobile starting with 6–9</p>
+                      ) : null}
                     </div>
-                  ))}
+                  )})}
 
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-widest mb-1.5" style={{ color: "#92400e" }}>

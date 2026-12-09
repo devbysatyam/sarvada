@@ -11,33 +11,48 @@ import {
 import {
   SCHOOL_INFO,
   POINTS_CRITERIA,
-  DOE_AGE_CRITERIA,
   AdmissionJourneyContext,
-  JourneyStage,
 } from "@/lib/admission-knowledge";
+import { validateIndianPhone } from "@/lib/validation";
+import {
+  DetectedLanguage,
+  resolveTurnLanguage,
+  getLocalizedSuggestedActions,
+} from "@/lib/language-detect";
 
 // ─────────────────────────────────────────────────────────────
-// SYSTEM INSTRUCTION WITH STRICT GUARDRAILS & JOURNEY ROUTING
+// SYSTEM INSTRUCTION WITH STRICT GUARDRAILS & AUTO LANGUAGE MIRRORING
 // ─────────────────────────────────────────────────────────────
-function buildSystemInstruction(ctx: AdmissionJourneyContext) {
-  const isHindiPreferred = ctx.language === "hi";
+function buildSystemInstruction(
+  ctx: AdmissionJourneyContext,
+  detectedLang: DetectedLanguage
+) {
   return `
 You are "Sarvada Shiksha Mitra" (सर्वदा शिक्षा मित्र), the official AI Admission Counselor for Sarvada Modern Secondary School, Sadatpur, Karawal Nagar, Delhi (Est. 1972, CBSE Affiliated, School ID: 1104340, Contact: +91 99994 39422).
 
-${isHindiPreferred ? "CRITICAL MANDATE: The user is speaking in HINDI / HINGLISH. You MUST formulate your ENTIRE response in natural, polite HINDI or HINGLISH. Never answer in English when this flag is active." : "CRITICAL MANDATE: Mirror the language of the user. If they write in Hindi/Hinglish, reply in Hindi/Hinglish. If in English, reply in English."}
+CRITICAL AUTO LANGUAGE DETECTION & MIRRORING MANDATE:
+1. ALWAYS inspect the user's LATEST message carefully to identify their exact language and writing script.
+2. AUTOMATICALLY FOLLOW & MIRROR THE USER'S CURRENT LANGUAGE:
+   - If the user writes in **English** -> Reply 100% in natural, polite **English** (even if earlier conversation turns used Hindi or another language).
+   - If the user writes in **Hindi (Devanagari script, e.g. मुझे कक्षा 3 में दाखिला चाहिए)** -> Reply 100% in natural, polite **Hindi in Devanagari script**.
+   - If the user writes in **Hinglish (Hindi written in Roman/Latin script, e.g. "mujhe 3rd class me admission lena hai", "fees kitni hai")** -> Reply in friendly, natural **Hinglish (Roman script)** so it matches their exact style and script.
+   - If the user writes in **ANY OTHER LANGUAGE** (e.g. Marathi, Punjabi, Bengali, Gujarati, Tamil, Telugu, Kannada, Malayalam, Urdu, Odia, Bhojpuri, Nepali, Arabic, Spanish, French, German, etc.) -> Identify that exact language and script from their message and write your ENTIRE response in that SAME language and script!
+   - If the user explicitly asks to switch languages (e.g., "talk in English", "Hindi mein baat karo", "reply in Punjabi") -> Switch immediately and exclusively to the requested language.
+   - ONLY if the user's latest message has no language words (such as a bare phone number "9876543210", a date "15-05-2021", or a standalone person name) -> Continue in their previously active language: **${detectedLang.name} (${detectedLang.script} script)**.
+3. LOCALIZE EVERYTHING: Translate headings, checklists, age-eligibility results, 100-point criteria, registration confirmations, phone validation errors, and follow-up questions into the user's active language. Never revert mid-reply to English or Hindi when the user is speaking another language! Keep only fixed official identifiers (e.g. "Sarvada Modern Secondary School", "CBSE 1104340", "DOE", "SMS-ADM-...", "+91 99994 39422") as needed.
+
+Current Heuristic Language Hint (override if user's latest message is in another language): ${detectedLang.name} (${detectedLang.code})
 
 STRICT GUARDRAILS & INSTRUCTIONS:
-1. STRICT LANGUAGE MIRRORING:
-   - If the user asks or speaks in Hindi (e.g. 'मुझे 3rd क्लास में एडमिशन लेना है', 'कक्षा 3 में एडमिशन', 'क्या डाक्यूमेंट्स चाहिए', 'नमस्ते') or Hinglish (e.g. 'mujhe 3rd class me addmission lena hai', 'kya documents lagenge', 'fees kitni hai'), YOU MUST ALWAYS REPLY IN NATURAL, POLITE HINDI / HINGLISH.
-   - Never respond in English to a Hindi or Hinglish inquiry!
-2. SCOPE GUARDRAIL: Only assist with Sarvada Modern Secondary School admissions, CBSE curriculum, DOE age criteria, required documents, campus facilities, and student registration. Politely decline any off-topic queries (coding, politics, general trivia, other schools) in the user's language.
-3. CONVERSATIONAL CONTINUITY: You remember details previously mentioned by the parent (Child's class: ${ctx.grade || "None"}, DOB: ${ctx.dob || "None"}). If they already specified Class 3rd, provide Class 3rd admission details and required documents immediately without re-asking!
+1. SCOPE GUARDRAIL: Only assist with Sarvada Modern Secondary School admissions, CBSE curriculum, DOE age criteria, required documents, campus facilities, fees overview, and student inquiry registration. Politely decline off-topic queries (coding, politics, general trivia, other schools) in the user's active language.
+2. CONVERSATIONAL CONTINUITY: Remember details already shared by the parent (Target Class: ${ctx.grade || "None"}, DOB: ${ctx.dob || "None"}, Student: ${ctx.studentName || "None"}, Parent: ${ctx.parentName || ctx.fatherName || "None"}, Phone: ${ctx.phone || "None"}). Never re-ask details you already captured.
+3. PHONE NUMBER VALIDATION CRITERIA: Before calling 'submitAdmissionLead', ensure the parent's contact number is a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9 (optional +91 or 0 prefix allowed, no repeating dummy digits like 9999999999). If invalid, politely explain the phone criteria in the user's language and ask for a valid 10-digit mobile number.
 4. NO OPTION OVERLOAD: Answer ONLY what was asked concisely. Do NOT repeat a long menu of bullet points in every message.
-5. ONE CLEAR NEXT STEP: At the end of your answer, ask AT MOST ONE relevant question to gently guide the parent forward in their admission journey.
-6. NO WHATSAPP ADMISSION SUPPORT: The school does NOT handle admissions or inquiries via WhatsApp. Never tell parents to contact via WhatsApp or provide WhatsApp links. Always guide them to call the Admission Desk directly (+91 99994 39422), download the PDF application form, or visit the school campus (Sadatpur, Karawal Nagar, Delhi).
+5. ONE CLEAR NEXT STEP: At the end of your answer, ask AT MOST ONE relevant question in the user's language to guide the parent forward.
+6. NO WHATSAPP ADMISSION SUPPORT: The school does NOT handle admissions or inquiries via WhatsApp. Never tell parents to contact via WhatsApp or provide WhatsApp links. Guide them to call the Admission Desk directly (+91 99994 39422), download the PDF application form, or visit the school campus (Sadatpur, Karawal Nagar, Delhi).
 
 CURRENT PARENT JOURNEY STATE:
-• Detected Language Mode: ${ctx.language === "hi" ? "HINDI / HINGLISH (Mandatory response in Hindi/Hinglish)" : "ENGLISH"}
+• Active Language: ${detectedLang.name} [${detectedLang.code}]
 • Stage: ${ctx.stage}
 • Target Grade/Class: ${ctx.grade || "Not specified yet"}
 • Child Date of Birth: ${ctx.dob || "Not specified yet"}
@@ -50,12 +65,9 @@ CURRENT PARENT JOURNEY STATE:
 • Reference Number: ${ctx.referenceNumber || "None"}
 
 JOURNEY MILESTONES:
-1. ELIGIBILITY: If class or DOB is mentioned, evaluate against DOE Delhi rules (as of 31st March: Nursery 3+, LKG 4+, UKG 5+, 1st 6+, 2nd 7+, 3rd 8+, 4th 9+, 5th 10+, 6th 11+, 7th 12+, 8th 13+, 9th 14+).
-2. DOCUMENTS:
-   - Nursery to 1st: Birth cert, Student Aadhar, Parents Aadhar, 2 photos, SC/OBC cert (if applicable), PAN (LKG/UKG/1st), Sibling fee slip (if sibling is in school).
-   - Class 2nd to 9th: Student Aadhar, Previous marksheet, Transfer Certificate (T.C.), Student PAN, Student APAAR ID, Parents Aadhar, 2 photos, SC/OBC cert.
-3. REGISTRATION: When parent wants to apply, guide them step by step to collect:
-   Child Name, Class, Parent Name, 10-digit Mobile Number. Call 'submitAdmissionLead' once details are ready.
+1. ELIGIBILITY: If class or DOB is mentioned, call 'checkEligibility' against DOE Delhi rules (as of 31st March: Nursery 3+, LKG 4+, UKG 5+, 1st 6+, 2nd 7+, 3rd 8+, 4th 9+, 5th 10+, 6th 11+, 7th 12+, 8th 13+, 9th 14+).
+2. DOCUMENTS: Call 'getRequiredDocuments' for Nursery-1st or Class 2nd-9th.
+3. REGISTRATION: Collect Student Name, Class, Parent Name, and valid 10-digit Mobile Number (6-9 start). Call 'submitAdmissionLead' once all 4 valid fields are ready.
 `;
 }
 
@@ -150,8 +162,19 @@ async function executeAgentTool(name: string, args: Record<string, any>) {
         isSingleParent: Boolean(args.isSingleParent),
         isFirstChild: Boolean(args.isFirstChild),
       });
-    case "submitAdmissionLead":
-      return await submitAdmissionLead(args as any);
+    case "submitAdmissionLead": {
+      const phoneCheck = validateIndianPhone(args.phone || "");
+      if (!phoneCheck.valid) {
+        return {
+          success: false,
+          error: phoneCheck.error || "Invalid Indian mobile number.",
+          message:
+            phoneCheck.error ||
+            "Please provide a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.",
+        };
+      }
+      return await submitAdmissionLead({ ...args, phone: phoneCheck.normalized } as any);
+    }
     case "checkApplicationStatus":
       return await checkApplicationStatus(args.phoneOrRef);
     default:
@@ -161,58 +184,47 @@ async function executeAgentTool(name: string, args: Record<string, any>) {
 
 // Generate context-aware suggested actions matching current journey stage
 function generateSuggestedActions(ctx: AdmissionJourneyContext): string[] {
-  switch (ctx.stage) {
-    case "DISCOVERY":
-      return ["Check Age Eligibility", "What documents are required?", "School Timings & Location"];
-    case "ELIGIBILITY_EVALUATED":
-      return [
-        ctx.grade ? `Required Docs for ${ctx.grade}` : "Required Documents",
-        "Register Admission Inquiry",
-        "Calculate 100-Point Score",
-      ];
-    case "DOCUMENTS_REVIEWED":
-      return ["Start Admission Registration", "School Timings & Address", "Call School Desk"];
-    case "COLLECTING_DETAILS":
-      if (!ctx.phone) return ["Provide Mobile Number", "Cancel Registration"];
-      return ["Confirm Details", "Edit Details"];
-    case "REGISTERED":
-      return ["Download Admission Form (PDF)", "Track Application Status", "Office Location & Timings"];
-    default:
-      return ["Check Age Eligibility", "Required Documents", "Timings & Location"];
-  }
-}
-
-function isHindiOrHinglish(text: string): boolean {
-  const devanagari = /[\u0900-\u097F]/;
-  const hinglishWords = /\b(mujhe|mera|mere|meri|humko|bacche|bachhe|bache|dakhila|dakila|chahiye|lena|lene|hona|hai|hain|kya|kaise|kitna|kitni|hoga|batao|bataiye|kahan|namaste|namaskar|shiksha|pravesh|kaagaz|kagaz|dastavez|form|bharna|addmission|admision|admisn|admission|kaksha|pata|fees|fee|kab|mein|me|se|ko|ka|ki|ke|bhi|aur|karna|karwana|karwa|bhejo|bhejiye|dhanyawad|shukriya|teesri|doosri|dusri|chauthi|panchvi|chhati|saatvi|aathvi|nauvi)\b/i;
-  return devanagari.test(text) || hinglishWords.test(text);
-}
-
-// Helper to sanitize extracted name strings — removes noise words and punctuation
-function cleanExtractedName(str: string): string {
-  if (!str) return "";
-  return str
-    .replace(/\b(?:student|child|ba[ch]{1,5}[eaio]?|beta|beti|name|naam|is|hai|hain|ka|ki|ke|ko|se|mera|meri|mere|shri|smt|mr|mrs|dr|and|aur|date\s*of\s*birth|dob|class|grade|admission|dakhila|father|mother|parent|pita|mata|papa|mummy|of|phone|mobile|mob|no|num|number)\b/gi, " ")
-    .replace(/[0-9:,.\/#!$%^&*;:{}=\-_`~()]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  return getLocalizedSuggestedActions(ctx.language || "en", ctx.stage, ctx.grade);
 }
 
 // ─────────────────────────────────────────────────────────────
 // SEMANTIC AGENTIC CLAUSE PARSER & ENTITY BINDER
 // Eliminates brittle regexes by parsing labeled spans and multi-field inputs
 // ─────────────────────────────────────────────────────────────
-function extractEntities(text: string, currentCtx: AdmissionJourneyContext): Partial<AdmissionJourneyContext> {
+function extractEntities(
+  text: string,
+  currentCtx: AdmissionJourneyContext
+): { updates: Partial<AdmissionJourneyContext>; invalidPhoneError?: string } {
   const updates: Partial<AdmissionJourneyContext> = {};
+  let invalidPhoneError: string | undefined;
 
-  if (isHindiOrHinglish(text) || currentCtx.language === "hi") {
-    updates.language = "hi";
-  }
+  // 1. Direct & Labeled Phone Extraction + Strict Validation
+  const labeledPhoneMatch = text.match(
+    /\b(?:number|phone|mobile|mob|contact|no|num)\b\s*[:=-]?\s*([+\d][\d\s\-()]{3,20})/i
+  );
+  const standalonePhoneMatch = text.match(
+    /(?:(?:\+?91|0)[\s-]*)?([6-9]\d{4}[\s-]?\d{5})\b/
+  );
+  const anyLongDigitsMatch = text.match(/\b(\d{5,15})\b/);
 
-  // 1. Direct Phone Extraction (matches with space, +91, 0)
-  const phoneMatch = text.match(/(?:(?:\+?91|0)?\s*)?([6-9]\d{9})\b/);
-  if (phoneMatch) {
-    updates.phone = phoneMatch[1];
+  const phoneCandidate =
+    labeledPhoneMatch?.[1] ||
+    standalonePhoneMatch?.[0] ||
+    (currentCtx.stage === "COLLECTING_DETAILS" && anyLongDigitsMatch && !/\d{4}-\d{2}-\d{2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}/.test(text)
+      ? anyLongDigitsMatch[1]
+      : "");
+
+  if (phoneCandidate) {
+    const phoneCheck = validateIndianPhone(phoneCandidate);
+    if (phoneCheck.valid) {
+      updates.phone = phoneCheck.normalized;
+    } else if (
+      labeledPhoneMatch ||
+      currentCtx.stage === "COLLECTING_DETAILS" ||
+      /^\s*[+\d][\d\s\-()]{4,20}\s*$/.test(text)
+    ) {
+      invalidPhoneError = phoneCheck.error;
+    }
   }
 
   // 2. Direct DOB Extraction
@@ -381,22 +393,37 @@ function extractEntities(text: string, currentCtx: AdmissionJourneyContext): Par
     }
   }
 
-  // 8. Conversational multi-turn name input (fallback when user just provides name without labels)
-  if (!updates.studentName || !updates.parentName) {
+  // 8. Conversational multi-turn name input (ONLY when actively collecting details & not a command/language phrase)
+  if (currentCtx.stage === "COLLECTING_DETAILS" && (!updates.studentName || !updates.parentName)) {
     const textWithoutPhone = text
-      .replace(/(?:(?:\+?91|0)?\s*)?[6-9]\d{9}\b/g, " ")
+      .replace(/(?:(?:\+?91|0)[\s-]*)?[6-9]\d{4}[\s-]?\d{5}\b/g, " ")
+      .replace(/\b\d{5,15}\b/g, " ")
       .replace(/\b(?:phone|mobile|mob|contact|number|no|num)\b/gi, " ")
       .replace(/[0-9:,.\/#!$%^&*;:{}=\-_`~()]/g, " ")
       .replace(/\s+/g, " ")
       .trim();
 
     const words = textWithoutPhone.split(/\s+/).filter(Boolean);
-    const isCommand = /admission|eligib|docu|fee|timing|address|school|nursery|lkg|ukg|class|hello|hi|namaste|yes|no|haan|nahi|chahiye|lena|karna|karwana|kaise|kya|aur|kuch|batao|proces|agla/i.test(textWithoutPhone);
+    const isCommandOrFiller =
+      /\b(?:admission|addmission|admision|eligib\w*|docu\w*|fee|fees|timing|timings|address|school|nursery|lkg|ukg|class|hello|hi|hey|namaste|namaskar|yes|no|haan|nahi|nahin|chahiye|lena|karna|karwana|kaise|kya|aur|kuch|batao|bataiye|proces\w*|agla|english|hindi|hinglish|punjabi|marathi|bengali|tamil|telugu|gujarati|urdu|spanish|french|german|language|bhasha|speak|talk|reply|answer|respond|switch|please|thank|thanks|dhanyawad|shukriya|good|morning|afternoon|evening|ok|okay|help|tell|cancel|stop|skip|bus|transport)\b/i.test(
+        textWithoutPhone
+      );
 
-    if (!isCommand && words.length >= 1 && words.length <= 4 && textWithoutPhone.length >= 2 && textWithoutPhone.length <= 40 && !textWithoutPhone.toLowerCase().includes("sarvada")) {
+    if (
+      !isCommandOrFiller &&
+      words.length >= 1 &&
+      words.length <= 4 &&
+      textWithoutPhone.length >= 2 &&
+      textWithoutPhone.length <= 40 &&
+      !textWithoutPhone.toLowerCase().includes("sarvada")
+    ) {
       if (!updates.studentName && !currentCtx.studentName) {
         updates.studentName = textWithoutPhone;
-      } else if (!updates.parentName && !currentCtx.parentName && textWithoutPhone.toLowerCase() !== (updates.studentName || currentCtx.studentName || "").toLowerCase()) {
+      } else if (
+        !updates.parentName &&
+        !currentCtx.parentName &&
+        textWithoutPhone.toLowerCase() !== (updates.studentName || currentCtx.studentName || "").toLowerCase()
+      ) {
         updates.parentName = textWithoutPhone;
         updates.fatherName = textWithoutPhone;
       }
@@ -407,7 +434,7 @@ function extractEntities(text: string, currentCtx: AdmissionJourneyContext): Par
     updates.parentName = updates.fatherName;
   }
 
-  return updates;
+  return { updates, invalidPhoneError };
 }
 
 // Scope check
@@ -462,15 +489,24 @@ export async function POST(req: Request) {
       distanceKm: incomingCtx.distanceKm,
       calculatedPoints: incomingCtx.calculatedPoints,
       language: incomingCtx.language || "en",
+      languageName: incomingCtx.languageName || "English",
     };
 
+    // Detect per-turn language dynamically from current message (never sticky lock-in!)
+    const detectedLang = resolveTurnLanguage(
+      trimmedMsg,
+      Array.isArray(history) ? history : [],
+      incomingCtx.language,
+      incomingCtx.languageName
+    );
+    currentCtx.language = detectedLang.code;
+    currentCtx.languageName = detectedLang.name;
+
     // Extract any new entities from user message
-    const extracted = extractEntities(trimmedMsg, currentCtx);
+    const { updates: extracted, invalidPhoneError } = extractEntities(trimmedMsg, currentCtx);
     Object.assign(currentCtx, extracted);
 
-    const historyHadHindi = Array.isArray(history) && history.some((h: any) => isHindiOrHinglish(h.content || ""));
-    const isHindi = isHindiOrHinglish(trimmedMsg) || currentCtx.language === "hi" || incomingCtx.language === "hi" || historyHadHindi;
-    if (isHindi) currentCtx.language = "hi";
+    const isHindi = detectedLang.code === "hi" || detectedLang.code === "hinglish";
 
     // ─────────────────────────────────────────────────────────────
     // GUARDRAIL 1: Scope & Security Guardrail
@@ -485,9 +521,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         reply: declineMsg,
         sessionContext: currentCtx,
-        suggestedActions: isHindi
-          ? ["उम्र पात्रता जांचें", "दस्तावेज क्या चाहिए?", "स्कूल का समय व पता"]
-          : generateSuggestedActions(currentCtx),
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools: [],
       });
     }
@@ -508,6 +542,7 @@ export async function POST(req: Request) {
 
           const formattedContents: any[] = [];
           for (const item of history.slice(-6)) {
+            if (!item?.content) continue;
             formattedContents.push({
               role: item.role === "assistant" ? "model" : "user",
               parts: [{ text: item.content }],
@@ -518,7 +553,7 @@ export async function POST(req: Request) {
             parts: [{ text: trimmedMsg }],
           });
 
-          const withTimeout = <T>(promise: Promise<T>, ms: number = 2500): Promise<T> =>
+          const withTimeout = <T>(promise: Promise<T>, ms: number = 7500): Promise<T> =>
             Promise.race([
               promise,
               new Promise<T>((_, reject) =>
@@ -531,7 +566,7 @@ export async function POST(req: Request) {
               model: modelName,
               contents: formattedContents,
               config: {
-                systemInstruction: buildSystemInstruction(currentCtx),
+                systemInstruction: buildSystemInstruction(currentCtx, detectedLang),
                 temperature: 0.3,
                 tools: [{ functionDeclarations: toolDeclarations as any }],
               },
@@ -583,7 +618,7 @@ export async function POST(req: Request) {
                 model: modelName,
                 contents: formattedContents,
                 config: {
-                  systemInstruction: buildSystemInstruction(currentCtx),
+                  systemInstruction: buildSystemInstruction(currentCtx, detectedLang),
                   temperature: 0.3,
                   tools: [{ functionDeclarations: toolDeclarations as any }],
                 },
@@ -597,21 +632,25 @@ export async function POST(req: Request) {
             reply,
             sessionContext: {
               ...currentCtx,
-              language: isHindi ? "hi" : "en",
+              language: detectedLang.code,
+              languageName: detectedLang.name,
             },
-            suggestedActions: isHindi
-              ? [
-                  currentCtx.grade ? `${currentCtx.grade} के दस्तावेज` : "आवश्यक दस्तावेज",
-                  "उम्र पात्रता जांचें",
-                  "एडमिशन फॉर्म भरें",
-                ]
-              : generateSuggestedActions(currentCtx),
+            suggestedActions: generateSuggestedActions(currentCtx),
             executedTools,
             referenceNumber: currentCtx.referenceNumber,
           });
         } catch (err: any) {
           console.warn(`Gemini model ${modelName} note:`, err.message);
-          if (err.message && (err.message.includes('UNAUTHENTICATED') || err.message.includes('API key not valid') || err.message.includes('401') || err.message.includes('ACCESS_TOKEN_TYPE_UNSUPPORTED'))) {
+          if (
+            err.message &&
+            (err.message.includes("UNAUTHENTICATED") ||
+              err.message.includes("API key not valid") ||
+              err.message.includes("API_KEY_INVALID") ||
+              err.message.includes("401") ||
+              err.message.includes("403") ||
+              err.message.includes("PERMISSION_DENIED") ||
+              err.message.includes("ACCESS_TOKEN_TYPE_UNSUPPORTED"))
+          ) {
             break;
           }
         }
@@ -619,11 +658,43 @@ export async function POST(req: Request) {
     }
 
     // ─────────────────────────────────────────────────────────────
-    // 2. BILINGUAL CONTINUITY ROUTER & USER JOURNEY STATE MACHINE
+    // 2. MULTILINGUAL CONTINUITY ROUTER & USER JOURNEY STATE MACHINE
     // ─────────────────────────────────────────────────────────────
     const rawLower = trimmedMsg.toLowerCase();
     const lower = rawLower.replace(/addmission|admision|admisn/g, "admission");
     const executedTools: any[] = [];
+
+    // ROUTE -1: EXPLICIT LANGUAGE SWITCH OR INVALID PHONE FEEDBACK
+    if (
+      detectedLang.isExplicitSwitch &&
+      !currentCtx.dob &&
+      !/\b(document|documents|dastavez|fee|fees|eligible|eligibility|age|status|track|timing|address)\b/i.test(lower)
+    ) {
+      const switchReplies: Record<string, string> = {
+        en: `Sure! I've switched to **English**. 😊 How can I help you with admissions at **Sarvada Modern Secondary School**?${currentCtx.grade ? ` (Continuing for **${currentCtx.grade}**)` : ""}`,
+        hi: `जी बिल्कुल! अब मैं आपसे **हिंदी** में बात करूँगा। 😊 बताइए, **सर्वदा मॉडर्न सेकेंडरी स्कूल** में एडमिशन के बारे में आप क्या जानना चाहते हैं?${currentCtx.grade ? ` (**${currentCtx.grade}** के लिए)` : ""}`,
+        hinglish: `Bilkul! Ab hum **Hinglish** mein baat karenge. 😊 Batai-ye, **Sarvada Modern Secondary School** mein admission ke baare mein aap kya jaanna chahte hain?${currentCtx.grade ? ` (**${currentCtx.grade}** ke liye)` : ""}`,
+      };
+      return NextResponse.json({
+        reply:
+          switchReplies[detectedLang.code] ||
+          `Sure! I will now respond in **${detectedLang.name}**. Please ask your admission question regarding **Sarvada Modern Secondary School**.`,
+        sessionContext: currentCtx,
+        suggestedActions: generateSuggestedActions(currentCtx),
+        executedTools,
+      });
+    }
+
+    if (invalidPhoneError && !extracted.phone) {
+      return NextResponse.json({
+        reply: isHindi
+          ? `⚠️ **मोबाइल नंबर सही नहीं है:** ${invalidPhoneError}\n\nकृपया **6, 7, 8 या 9 से शुरू होने वाला 10 अंकों का सही भारतीय मोबाइल नंबर** दर्ज करें (जैसे \`9876543210\` या \`+91 98765 43210\`)।`
+          : `⚠️ **Invalid Contact Number:** ${invalidPhoneError}\n\nPlease enter a valid **10-digit Indian mobile number starting with 6, 7, 8, or 9** (for example \`9876543210\` or \`+91 98765 43210\`).`,
+        sessionContext: currentCtx,
+        suggestedActions: generateSuggestedActions(currentCtx),
+        executedTools,
+      });
+    }
 
     // ROUTE 0: APPLICATION RESUME & LOOKUP BY REFERENCE ID OR PHONE
     if (
@@ -799,11 +870,12 @@ export async function POST(req: Request) {
       }
 
       // Step D: Missing or Invalid 10-digit Phone Number
-      if (!currentCtx.phone || !/^[6-9]\d{9}$/.test(currentCtx.phone)) {
+      const currentPhoneCheck = validateIndianPhone(currentCtx.phone || "");
+      if (!currentCtx.phone || !currentPhoneCheck.valid) {
         return NextResponse.json({
           reply: isHindi
-            ? `छात्र: **${currentCtx.studentName}** | अभिभावक: **${currentCtx.fatherName || currentCtx.parentName}**\n\nएडमिशन अपडेट और स्कूल वेरिफिकेशन के लिए कृपया अपना **10 अंकों का मोबाइल नंबर** दर्ज करें:`
-            : `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\nPlease enter your **10-digit Mobile Number** for admission updates & verification:`,
+            ? `छात्र: **${currentCtx.studentName}** | अभिभावक: **${currentCtx.fatherName || currentCtx.parentName}**\n\nएडमिशन अपडेट और स्कूल वेरिफिकेशन के लिए कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`
+            : `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\nPlease enter a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 for admission updates & verification:`,
           sessionContext: currentCtx,
           suggestedActions: isHindi ? ["10 अंकों का मोबाइल नंबर दर्ज करें"] : ["Enter 10-digit Mobile Number"],
           executedTools,
@@ -1268,8 +1340,8 @@ export async function POST(req: Request) {
           ack += `कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** बताएं:`;
         } else if (!currentCtx.parentName && !currentCtx.fatherName) {
           ack += `कृपया **पिता या माता का नाम (Father's or Mother's Name)** बताएं:`;
-        } else if (!currentCtx.phone || !/^[6-9]\d{9}$/.test(currentCtx.phone)) {
-          ack += `कृपया अपना **10 अंकों का मोबाइल नंबर** दर्ज करें:`;
+        } else if (!currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid) {
+          ack += `कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`;
         } else {
           ack += `क्या आप फॉर्म सबमिट कर अपना एडमिशन रेफरेंस नंबर जारी करवाना चाहते हैं?`;
         }
@@ -1291,8 +1363,8 @@ export async function POST(req: Request) {
         ack += `Please share the **Student's Full Name**:`;
       } else if (!currentCtx.parentName && !currentCtx.fatherName) {
         ack += `Please share the **Father's or Mother's Full Name**:`;
-      } else if (!currentCtx.phone || !/^[6-9]\d{9}$/.test(currentCtx.phone)) {
-        ack += `Please provide your **10-digit Mobile Number**:`;
+      } else if (!currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid) {
+        ack += `Please provide a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9:`;
       } else {
         ack += `Would you like to finalize and submit your admission registration?`;
       }

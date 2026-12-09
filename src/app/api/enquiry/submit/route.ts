@@ -2,6 +2,13 @@ import { NextResponse } from "next/server";
 import { db, ensureAuth } from "@/lib/firebase";
 import { collection, addDoc, serverTimestamp } from "firebase/firestore";
 import { pushEnquiryToSkool24 } from "@/lib/skool24";
+import {
+  validateIndianPhone,
+  validatePersonName,
+  validateEmail,
+  validateMessage,
+  validateChildDOB,
+} from "@/lib/validation";
 
 export async function POST(req: Request) {
   try {
@@ -16,37 +23,88 @@ export async function POST(req: Request) {
       );
     }
 
-    // 2. Strict Phone Validation (10-digit Indian Mobile)
+    // 2. Comprehensive Validation
+    const fieldErrors: Record<string, string> = {};
+
     const rawPhone = String(body.phone || body.mobile_no || "").trim();
-    const cleanPhone = rawPhone.replace(/\D/g, "").slice(-10);
-    if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
+    const phoneValidation = validateIndianPhone(rawPhone);
+    if (!phoneValidation.valid) {
+      fieldErrors.phone =
+        phoneValidation.error ||
+        "Please provide a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.";
+    }
+
+    const rawStudentName = String(body.studentName || body.childName || body.name || "").trim();
+    const studentNameValidation = validatePersonName(rawStudentName, "Student Name");
+    if (!studentNameValidation.valid) {
+      fieldErrors.studentName = studentNameValidation.error || "Please enter a valid student name.";
+    }
+
+    const rawParentName = String(body.parentName || body.father_name || "").trim();
+    let parentName = "Parent/Guardian";
+    if (rawParentName) {
+      const parentValidation = validatePersonName(rawParentName, "Parent / Guardian Name");
+      if (!parentValidation.valid) {
+        fieldErrors.parentName = parentValidation.error || "Please enter a valid parent name.";
+      } else {
+        parentName = parentValidation.sanitized;
+      }
+    }
+
+    const rawMotherName = String(body.mother_name || "").trim();
+    let motherName = "";
+    if (rawMotherName) {
+      const motherValidation = validatePersonName(rawMotherName, "Mother Name");
+      if (!motherValidation.valid) {
+        fieldErrors.motherName = motherValidation.error || "Please enter a valid mother name.";
+      } else {
+        motherName = motherValidation.sanitized;
+      }
+    }
+
+    const rawEmail = String(body.email || "").trim();
+    const emailValidation = validateEmail(rawEmail, { required: false });
+    if (!emailValidation.valid) {
+      fieldErrors.email = emailValidation.error || "Please enter a valid email address.";
+    }
+
+    const rawDob = String(body.dob || body.childDOB || "").trim();
+    const dobValidation = validateChildDOB(rawDob, { required: false });
+    if (!dobValidation.valid) {
+      fieldErrors.dob = dobValidation.error || "Please enter a valid Date of Birth.";
+    }
+
+    const rawNotes = String(body.message || body.notes || "").trim();
+    const msgValidation = validateMessage(rawNotes, {
+      required: false,
+      minLength: 2,
+      label: "Message",
+    });
+    if (!msgValidation.valid) {
+      fieldErrors.message = msgValidation.error || "Please enter a valid message.";
+    }
+
+    if (Object.keys(fieldErrors).length > 0) {
+      const firstError = Object.values(fieldErrors)[0];
       return NextResponse.json(
         {
           success: false,
-          error: "Please provide a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.",
+          error: firstError,
+          fieldErrors,
         },
         { status: 400 }
       );
     }
 
-    // 3. Name Sanitization
-    const studentName = String(body.studentName || body.childName || body.name || "").trim();
-    const parentName = String(body.parentName || body.father_name || "Parent/Guardian").trim();
-    const motherName = String(body.mother_name || "").trim();
+    const cleanPhone = phoneValidation.normalized;
+    const studentName = studentNameValidation.sanitized;
     const grade = String(body.grade || body.classApplying || body.applyingFor || body.class_apply_for || "Nursery").trim();
-    const dob = String(body.dob || body.childDOB || "").trim();
-    const email = String(body.email || "").trim();
+    const dob = dobValidation.sanitized;
+    const email = emailValidation.sanitized;
     const address = String(body.address || "").trim();
     const aadhaar = String(body.aadhaar_no || body.aadhaar || "").trim();
-    const notes = String(body.message || body.notes || "").trim();
+    const notes = msgValidation.sanitized;
     const source = String(body.source || "Website_Enquiry_Form").trim();
-
-    if (studentName.length < 2) {
-      return NextResponse.json(
-        { success: false, error: "Please enter the student's full name." },
-        { status: 400 }
-      );
-    }
 
     const year = new Date().getFullYear();
     const rand = Math.floor(1000 + Math.random() * 9000);
