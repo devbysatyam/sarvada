@@ -18,7 +18,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
   useEffect(() => {
-    if (!loading && !user && pathname !== "/admin/login") {
+    if (!loading && (!user || user.isAnonymous) && pathname !== "/admin/login") {
       router.push("/admin/login");
     }
   }, [user, loading, router, pathname]);
@@ -58,7 +58,7 @@ function AdminLayoutInner({ children }: { children: React.ReactNode }) {
     );
   }
 
-  if (!user) return null;
+  if (!user || user.isAnonymous) return null;
 
   const ALL_NAV_ITEMS = [
     { label: "Notice Board",    icon: "dashboard",       href: "/admin",               section: "notice_board"   as AdminSection, fill: true },

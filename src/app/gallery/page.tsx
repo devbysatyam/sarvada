@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import Link from "next/link";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { sortByTimestampDesc } from "@/lib/public-content";
 
 interface GalleryItem {
   id: string;
@@ -13,7 +13,7 @@ interface GalleryItem {
 }
 
 export default function GalleryPage() {
-  const [items, setItems] = useState<GalleryItem[]>([]);
+  const [firebaseItems, setFirebaseItems] = useState<GalleryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState("All");
 
@@ -34,34 +34,22 @@ export default function GalleryPage() {
   ];
 
   useEffect(() => {
-    let q = query(collection(db, "gallery"), orderBy("createdAt", "desc"));
-    
-    if (activeCategory !== "All") {
-      q = query(
-        collection(db, "gallery"), 
-        where("category", "==", activeCategory),
-        orderBy("createdAt", "desc")
-      );
-    }
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const firebaseData = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as GalleryItem[];
-      
-      // Merge local authentic images with any firebase data
-      let filteredLocal = localGalleryItems;
-      if (activeCategory !== "All") {
-        filteredLocal = localGalleryItems.filter(item => item.category === activeCategory);
-      }
-      
-      setItems([...firebaseData, ...filteredLocal]);
-      setLoading(false);
+    return subscribePublicCollection<GalleryItem>({
+      collectionName: "gallery",
+      resourceKey: "gallery",
+      transform: (rows) => sortByTimestampDesc(rows, "createdAt"),
+      onData: (data) => setFirebaseItems(data),
+      onSettled: () => setLoading(false),
     });
+  }, []);
 
-    return () => unsubscribe();
-  }, [activeCategory]);
+  const items =
+    activeCategory === "All"
+      ? [...firebaseItems, ...localGalleryItems]
+      : [
+          ...firebaseItems.filter((item) => item.category === activeCategory),
+          ...localGalleryItems.filter((item) => item.category === activeCategory),
+        ];
 
   const categories = ["All", "Infrastructure", "Academic", "Cultural", "Sports", "Celebrations", "Technology", "Workshop", "Field Trips", "Laboratory", "Assembly"];
 

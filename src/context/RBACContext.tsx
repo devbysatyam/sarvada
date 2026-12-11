@@ -43,7 +43,7 @@ export function RBACProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   const fetchAdminUser = useCallback(async () => {
-    if (!authUser) {
+    if (!authUser || authUser.isAnonymous || !authUser.email) {
       setAdminUser(null);
       setLoading(false);
       return;

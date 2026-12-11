@@ -1,51 +1,38 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { filterAndSortNotices, formatPublicDate } from "@/lib/public-content";
 
 interface Notice {
   id: string;
   title: string;
   category: string;
-  date: any;
+  date: unknown;
   status: string;
   description?: string;
 }
 
 export default function NoticesPage() {
-  const [notices, setNotices] = useState<Notice[]>([]);
+  const [allNotices, setAllNotices] = useState<Notice[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeCategory, setActiveCategory] = useState("All");
   const [expandedId, setExpandedId] = useState<string | null>(null);
 
   useEffect(() => {
-    let q = query(
-      collection(db, "notices"), 
-      where("status", "==", "Live"),
-      orderBy("date", "desc")
-    );
-
-    if (activeCategory !== "All") {
-      q = query(
-        collection(db, "notices"),
-        where("status", "==", "Live"),
-        where("category", "==", activeCategory),
-        orderBy("date", "desc")
-      );
-    }
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as Notice[];
-      setNotices(data);
-      setLoading(false);
+    return subscribePublicCollection<Notice>({
+      collectionName: "notices",
+      resourceKey: "notices",
+      transform: (rows) => filterAndSortNotices(rows, "All"),
+      onData: (data) => setAllNotices(data),
+      onSettled: () => setLoading(false),
     });
+  }, []);
 
-    return () => unsubscribe();
-  }, [activeCategory]);
+  const notices =
+    activeCategory === "All"
+      ? allNotices
+      : allNotices.filter((n) => n.category === activeCategory);
 
   const categories = ["All", "Admissions", "Examinations", "General", "Events", "Urgent"];
 
@@ -109,7 +96,7 @@ export default function NoticesPage() {
                         {notice.category}
                       </span>
                       <time className="font-body-sm text-on-surface-variant text-xs uppercase tracking-wider">
-                        {notice.date?.toDate ? notice.date.toDate().toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : "Recently Added"}
+                        {formatPublicDate(notice.date, { month: "long", day: "numeric", year: "numeric" }, "Recently Added")}
                       </time>
                     </div>
                     <h2 

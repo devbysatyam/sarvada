@@ -2,33 +2,28 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicAdmissionSettings } from "@/lib/public-firestore";
 
 export default function Navbar() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isAlertVisible, setIsAlertVisible] = useState(true);
   const [admissionSettings, setAdmissionSettings] = useState({
-    session: "2026-27",
-    deadline: "27th Dec 2025",
-    spotlightText: "Nursery Admissions Open for 2026-27. Apply Now.",
+    session: "2027-28",
+    deadline: "28th Dec 2026 (11:00 AM)",
+    spotlightText: "Pre-School (Nursery) Admissions 2027-28 Open (1st–28th Dec 2026, 9:00 AM–11:00 AM at Primary Building). Apply Now.",
     isActive: true,
   });
 
   // Subscribe to Firestore admission settings — live updates
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, "settings", "admissions"), (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        setAdmissionSettings({
-          session:       data.session       || "2026-27",
-          deadline:      data.deadline      || "",
-          spotlightText: data.spotlightText || "Admissions Open. Apply Now.",
-          isActive:      data.isActive      !== false,
-        });
-      }
+    return subscribePublicAdmissionSettings((data) => {
+      setAdmissionSettings((prev) => ({
+        session:       data.session       || prev.session,
+        deadline:      data.deadline      ?? prev.deadline,
+        spotlightText: data.spotlightText || prev.spotlightText,
+        isActive:      data.isActive      !== undefined ? data.isActive : prev.isActive,
+      }));
     });
-    return () => unsub();
   }, []);
 
   // Prevent scrolling when mobile menu is open

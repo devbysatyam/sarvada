@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy, doc, getDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { sortByTimestampDesc } from "@/lib/public-content";
 
 interface PeriodSlot {
   label: string;
@@ -71,16 +71,13 @@ export default function TimetablePage() {
   }, []);
 
   useEffect(() => {
-    const q = query(collection(db, "timetables"), orderBy("createdAt", "desc"));
-    const unsub = onSnapshot(q, (snap) => {
-      const data = snap.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      })) as TimetableDoc[];
-      setTimetables(data);
-      setLoading(false);
+    return subscribePublicCollection<TimetableDoc>({
+      collectionName: "timetables",
+      resourceKey: "timetables",
+      transform: (rows) => sortByTimestampDesc(rows, "createdAt"),
+      onData: (data) => setTimetables(data),
+      onSettled: () => setLoading(false),
     });
-    return () => unsub();
   }, []);
 
   const filteredTimetables = timetables.filter((t: any) => {

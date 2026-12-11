@@ -82,14 +82,30 @@ export function formatFirestoreField(val: any): any {
 }
 
 /**
+ * Builds read headers. Public collections (news, notices, gallery, staff, results,
+ * timetables, compliance, settings/admissions) allow unauthenticated reads, so if the
+ * anonymous token can't be obtained (e.g. Anonymous sign-in disabled) we still try
+ * the request without Authorization instead of returning nothing.
+ */
+async function getReadHeaders(): Promise<Record<string, string>> {
+  try {
+    const token = await getAnonymousIdToken();
+    return { Authorization: `Bearer ${token}` };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn("Firestore REST: anonymous token unavailable, reading unauthenticated:", msg);
+    return {};
+  }
+}
+
+/**
  * Fetches all documents from a Firestore collection via HTTPS REST API
  */
 export async function fetchFirestoreCollection(collectionName: string): Promise<any[]> {
   try {
-    const token = await getAnonymousIdToken();
     const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionName}?pageSize=200`;
     const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: await getReadHeaders(),
       cache: "no-store",
     });
 
@@ -112,6 +128,42 @@ export async function fetchFirestoreCollection(collectionName: string): Promise<
   } catch (err: any) {
     console.warn(`fetchFirestoreCollection("${collectionName}") error:`, err.message);
     return [];
+  }
+}
+
+/**
+ * Fetches a single document from a Firestore collection via HTTPS REST API
+ */
+export async function fetchFirestoreDocument(
+  collectionName: string,
+  docId: string
+): Promise<Record<string, unknown> | null> {
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/(default)/documents/${collectionName}/${encodeURIComponent(docId)}`;
+    const res = await fetch(url, {
+      headers: await getReadHeaders(),
+      cache: "no-store",
+    });
+
+    if (!res.ok) {
+      if (res.status !== 404) {
+        console.warn(`Firestore REST API returned status ${res.status} for "${collectionName}/${docId}"`);
+      }
+      return null;
+    }
+
+    const d = await res.json();
+    if (!d.fields) return null;
+
+    const result: Record<string, unknown> = { id: d.name ? d.name.split("/").pop() : docId };
+    for (const [k, v] of Object.entries(d.fields)) {
+      result[k] = parseFirestoreField(v);
+    }
+    return result;
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.warn(`fetchFirestoreDocument("${collectionName}", "${docId}") error:`, msg);
+    return null;
   }
 }
 

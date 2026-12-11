@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicAdmissionSettings } from "@/lib/public-firestore";
 import AntiSpamCaptcha from "@/components/AntiSpamCaptcha";
 import { validateIndianPhone, validatePersonName, validateChildDOB, validateMessage } from "@/lib/validation";
+import { AGE_ELIGIBILITY_CHART_2027_28, evaluateAgeEligibility } from "@/lib/admission-knowledge";
 
 const WEBHOOK_URL = process.env.NEXT_PUBLIC_GOOGLE_WEBHOOK_URL || "";
 const PHONE = "+919999439422";
@@ -27,8 +27,8 @@ const FLOATERS = [
 ];
 
 export default function NurseryEnquiryPage() {
-  const [session, setSession] = useState("2026-27");
-  const [deadline, setDeadline] = useState("27th Dec 2025");
+  const [session, setSession] = useState("2027-28");
+  const [deadline, setDeadline] = useState("28th Dec 2026 (by 11:00 AM)");
   const [status, setStatus] = useState<Status>("idle");
   const [isCaptchaVerified, setIsCaptchaVerified] = useState(false);
   const [refNumber, setRefNumber] = useState("");
@@ -40,9 +40,14 @@ export default function NurseryEnquiryPage() {
     childName: "",
     childDOB: "",
     phone: "",
-    classApplying: "Playgroup (Age 2-3)",
+    classApplying: "Nursery (Age 3+ · 2023-24)",
     message: "",
   });
+
+  const dobSuggestion = form.childDOB
+    ? evaluateAgeEligibility(form.childDOB, form.classApplying, 2027)
+    : null;
+  const nurseryChartRows = AGE_ELIGIBILITY_CHART_2027_28.filter((r) => r.minAgeYears >= 2 && r.minAgeYears <= 6);
 
   const validateField = (key: string, val: string): string | undefined => {
     if (key === "parentName") return validatePersonName(val, "Parent / Guardian Name").error;
@@ -69,14 +74,10 @@ export default function NurseryEnquiryPage() {
   const formRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, "settings", "admissions"), snap => {
-      if (snap.exists()) {
-        const d = snap.data();
-        if (d.session)  setSession(d.session);
-        if (d.deadline) setDeadline(d.deadline);
-      }
+    return subscribePublicAdmissionSettings((d) => {
+      if (d.session)  setSession(d.session);
+      if (d.deadline) setDeadline(d.deadline);
     });
-    return () => unsub();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -135,7 +136,7 @@ export default function NurseryEnquiryPage() {
 
       setRefNumber(data.referenceNumber || "");
       setStatus("success");
-      setForm({ parentName: "", childName: "", childDOB: "", phone: "", classApplying: "Playgroup (Age 2-3)", message: "" });
+      setForm({ parentName: "", childName: "", childDOB: "", phone: "", classApplying: "Nursery (Age 3+ · 2023-24)", message: "" });
       setTouched({});
       setFieldErrors({});
     } catch (err: any) {
@@ -209,9 +210,28 @@ export default function NurseryEnquiryPage() {
             Nurturing curious minds at Playgroup, Nursery & KG level.
             Where learning feels like playing! 🎨📚
           </p>
-          <p className="text-sm font-semibold mb-10" style={{ color: "#dc2626" }}>
+          <p className="text-sm font-semibold mb-4" style={{ color: "#dc2626" }}>
             ⏰ Last date: {deadline} · Limited seats available!
           </p>
+          <div className="mb-8 inline-block max-w-2xl mx-auto rounded-2xl border border-amber-300 bg-white/85 backdrop-blur-sm px-5 py-3.5 text-left text-xs text-stone-700 shadow-sm space-y-1">
+            <p className="font-bold text-amber-900">
+              Pre-School (Nursery) Official Notice ({session}):
+            </p>
+            <p>• <strong>Age Criteria:</strong> 3+ as on 31st March 2027 (Children born between 01/04/2023 to 31/03/2024)</p>
+            <p>• <strong>Forms &amp; Submission:</strong> 1st Dec – 28th Dec 2026 (9:00 AM – 11:00 AM, Primary School Building)</p>
+            <p>• <strong>First Merit List:</strong> 20/01/2027 · <strong>EWS Seat:</strong> As per Government Norms</p>
+            <p>
+              • <a href="/admission-form.pdf" download className="font-bold text-amber-700 underline hover:text-amber-900">Download Registration Form (PDF)</a> · Self-attested document copies required at submission.
+            </p>
+            <div className="pt-2 mt-2 border-t border-amber-200/70 grid grid-cols-2 sm:grid-cols-5 gap-1.5 text-center">
+              {nurseryChartRows.map((row) => (
+                <div key={row.key} className="rounded-lg bg-amber-50 border border-amber-200/80 px-2 py-1">
+                  <span className="block font-bold text-amber-900">{row.shortLabel} ({row.minAgeYears}+)</span>
+                  <span className="block text-[10px] text-stone-600">{row.birthYearBand}</span>
+                </div>
+              ))}
+            </div>
+          </div>
 
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <button
@@ -354,10 +374,30 @@ export default function NurseryEnquiryPage() {
                       className="w-full px-4 py-3 rounded-xl border-2 text-sm outline-none"
                       style={{ borderColor: "#fde68a", background: "#fffbeb" }}
                     >
-                      {["Playgroup (Age 2-3)", "Nursery (Age 3-4)", "KG (Age 4-5)", "Class 1 (Age 5-6)"].map(c => (
+                      {["Play Way / P/W (Age 2+ · 2024-25)", "Nursery (Age 3+ · 2023-24)", "LKG (Age 4+ · 2022-23)", "UKG (Age 5+ · 2021-22)", "Class 1st (Age 6+ · 2020-21)"].map(c => (
                         <option key={c}>{c}</option>
                       ))}
                     </select>
+                    {dobSuggestion && dobSuggestion.status !== "INVALID_DOB" && (
+                      <div
+                        className={`mt-2 p-3 rounded-xl border text-xs space-y-1 ${
+                          dobSuggestion.eligible
+                            ? "bg-emerald-50 border-emerald-200 text-emerald-900"
+                            : "bg-amber-50 border-amber-300 text-amber-950"
+                        }`}
+                      >
+                        <p className="font-bold">
+                          Age on 31/03/2027: {dobSuggestion.calculatedAge.formatted}
+                        </p>
+                        {dobSuggestion.suggestedClass ? (
+                          <p>
+                            Suggested Class: <strong>{dobSuggestion.suggestedClass}</strong> ({dobSuggestion.suggestedBirthYearBand} · Born {dobSuggestion.suggestedDobWindow})
+                          </p>
+                        ) : (
+                          <p>{dobSuggestion.message}</p>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div>

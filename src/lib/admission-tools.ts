@@ -4,9 +4,13 @@
 // ============================================================
 
 import {
-  DOE_AGE_CRITERIA,
+  evaluateAgeEligibility,
+  type AgeEligibilityEvaluation,
   REQUIRED_DOCUMENTS,
   POINTS_CRITERIA,
+  RESIDENCE_PROOF_OPTIONS,
+  NURSERY_ADMISSION_NOTICE_2027_28,
+  ADMISSION_SCHEDULE_2027_28,
   SCHOOL_INFO,
 } from "./admission-knowledge";
 import { db, ensureAuth } from "./firebase";
@@ -24,134 +28,18 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 
-export interface EligibilityResult {
-  eligible: boolean;
-  grade: string;
-  sessionYear: number;
-  asOnDate: string;
-  calculatedAge: {
-    years: number;
-    months: number;
-    days: number;
-    formatted: string;
-  };
-  requiredCriteria: string;
-  message: string;
-  suggestion?: string;
-}
+export type EligibilityResult = AgeEligibilityEvaluation;
 
 /**
- * Calculates child's age as on March 31st of the session year and checks DOE compliance.
+ * Calculates child's age as on March 31st of the session year, verifies 2027-28 eligibility
+ * across P/W (2+) through Class 10th (15+), and returns the suggested class based on age.
  */
 export function checkEligibility(
   dobString: string,
-  gradeInput: string,
-  targetSessionYear: number = 2026
+  gradeInput: string = "",
+  targetSessionYear: number = 2027
 ): EligibilityResult {
-  const birthDate = new Date(dobString);
-  if (isNaN(birthDate.getTime())) {
-    return {
-      eligible: false,
-      grade: gradeInput,
-      sessionYear: targetSessionYear,
-      asOnDate: `31-03-${targetSessionYear}`,
-      calculatedAge: { years: 0, months: 0, days: 0, formatted: "Invalid DOB" },
-      requiredCriteria: "Valid Date of Birth required (YYYY-MM-DD)",
-      message: "The provided date of birth is invalid. Please provide in YYYY-MM-DD format.",
-    };
-  }
-
-  const cutoffDate = new Date(targetSessionYear, 2, 31); // March 31 of session year
-
-  let years = cutoffDate.getFullYear() - birthDate.getFullYear();
-  let months = cutoffDate.getMonth() - birthDate.getMonth();
-  let days = cutoffDate.getDate() - birthDate.getDate();
-
-  if (days < 0) {
-    months -= 1;
-    const prevMonthDays = new Date(cutoffDate.getFullYear(), cutoffDate.getMonth(), 0).getDate();
-    days += prevMonthDays;
-  }
-  if (months < 0) {
-    years -= 1;
-    months += 12;
-  }
-
-  const formattedAge = `${years} years, ${months} months, ${days} days`;
-
-  // Normalize grade string
-  const cleanGrade = gradeInput.toLowerCase().trim();
-  let matchedKey = "";
-  if (cleanGrade.includes("nur") || cleanGrade.includes("pre-school") || cleanGrade.includes("play")) {
-    matchedKey = "nursery";
-  } else if (cleanGrade.includes("lkg") || cleanGrade.includes("lower")) {
-    matchedKey = "lkg";
-  } else if (cleanGrade.includes("ukg") || cleanGrade.includes("upper") || cleanGrade.includes("prep")) {
-    matchedKey = "ukg";
-  } else if (cleanGrade.includes("1") || cleanGrade.includes("first")) {
-    matchedKey = "class-1";
-  } else {
-    for (let i = 2; i <= 9; i++) {
-      if (cleanGrade.includes(`${i}`) || cleanGrade.includes(`${i}th`)) {
-        matchedKey = `class-${i}`;
-        break;
-      }
-    }
-  }
-
-  if (!matchedKey || !DOE_AGE_CRITERIA[matchedKey]) {
-    return {
-      eligible: true,
-      grade: gradeInput,
-      sessionYear: targetSessionYear,
-      asOnDate: `31-03-${targetSessionYear}`,
-      calculatedAge: { years, months, days, formatted: formattedAge },
-      requiredCriteria: "Standard age progression",
-      message: `As on 31st March ${targetSessionYear}, the student is ${formattedAge}. Please contact our admissions desk for special evaluation.`,
-    };
-  }
-
-  const criteria = DOE_AGE_CRITERIA[matchedKey];
-  const exactYears = years + months / 12 + days / 365;
-
-  let eligible = false;
-  let message = "";
-  let suggestion = "";
-
-  if (exactYears < criteria.minAgeYears) {
-    eligible = false;
-    message = `Student is underage for ${criteria.grade}. Current age is ${formattedAge} as of 31st March ${targetSessionYear}, but DOE requires at least ${criteria.minAgeYears} years.`;
-    // Find suitable lower grade
-    for (const [key, val] of Object.entries(DOE_AGE_CRITERIA)) {
-      if (exactYears >= val.minAgeYears && (!val.maxAgeYears || exactYears < val.maxAgeYears)) {
-        suggestion = `Based on age (${formattedAge}), the child is eligible for ${val.grade}.`;
-        break;
-      }
-    }
-  } else if (criteria.maxAgeYears && exactYears >= criteria.maxAgeYears) {
-    eligible = false;
-    message = `Student exceeds maximum DOE age limit for ${criteria.grade}. Current age is ${formattedAge} as of 31st March ${targetSessionYear} (allowed limit is strictly under ${criteria.maxAgeYears} years).`;
-    for (const [key, val] of Object.entries(DOE_AGE_CRITERIA)) {
-      if (exactYears >= val.minAgeYears && (!val.maxAgeYears || exactYears < val.maxAgeYears)) {
-        suggestion = `Based on age (${formattedAge}), the child is eligible for ${val.grade}.`;
-        break;
-      }
-    }
-  } else {
-    eligible = true;
-    message = `Congratulations! The child is perfectly eligible for ${criteria.grade} (Age: ${formattedAge} as of 31st March ${targetSessionYear}, required: ${criteria.label}).`;
-  }
-
-  return {
-    eligible,
-    grade: criteria.grade,
-    sessionYear: targetSessionYear,
-    asOnDate: `31-03-${targetSessionYear}`,
-    calculatedAge: { years, months, days, formatted: formattedAge },
-    requiredCriteria: criteria.label,
-    message,
-    suggestion: suggestion || undefined,
-  };
+  return evaluateAgeEligibility(dobString, gradeInput, targetSessionYear);
 }
 
 /**
@@ -160,18 +48,19 @@ export function checkEligibility(
 export function getRequiredDocuments(gradeInput: string) {
   const g = gradeInput.toLowerCase().trim();
   const isNurToFirst =
-    g.includes("nur") ||
-    g.includes("lkg") ||
-    g.includes("ukg") ||
-    g.includes("1") ||
-    g.includes("first") ||
-    g.includes("play");
+    !/\b10(?:th)?\b/.test(g) &&
+    (/\bp\s*\/?\s*w\b|play\s*way|playgroup|nur|pre-school|lkg|ukg|\b1(?:st)?\b|\bfirst\b/i.test(g));
 
   if (isNurToFirst) {
     return {
-      category: "Class Nursery to 1st Standard",
+      category: "Class Nursery (Pre-School) to 1st Standard — Session 2027-28",
       documents: REQUIRED_DOCUMENTS.nurseryToFirst,
+      residenceProofOptions: RESIDENCE_PROOF_OPTIONS,
       specialNotes: [
+        "Produce relevant documents in ORIGINAL at verification along with SELF-ATTESTED photocopies attached to the Registration Form.",
+        "Nursery (2027-28) Age Criteria: 3+ as on 31st March 2027 (Children born between 01/04/2023 to 31/03/2024).",
+        "Form collection & submission: Primary School Building on working days between 9:00 A.M. and 11:00 A.M. (1st Dec – 28th Dec 2026).",
+        "Sibling claim requires a copy of the 2026-27 school fee bill; First Born Child claim requires parent declaration on stamp paper.",
         "PAN Number is required for LKG, UKG, and Class 1st.",
         "Sibling Fee Slip is required only if real brother/sister is currently studying in Sarvada Modern School.",
         "SC/OBC certificate is mandatory for candidates applying under reserved category.",
@@ -179,7 +68,7 @@ export function getRequiredDocuments(gradeInput: string) {
     };
   } else {
     return {
-      category: "New Admission for Class 2nd to 9th",
+      category: "New Admission for Class 2nd to 10th",
       documents: REQUIRED_DOCUMENTS.class2ndTo9th,
       specialNotes: [
         "Original Transfer Certificate (T.C.) countersigned by competent authority is mandatory.",
@@ -193,6 +82,14 @@ export function getRequiredDocuments(gradeInput: string) {
 /**
  * Calculates Pre-School admission points based on Delhi DOE 100-point criteria.
  */
+export function getAdmissionSchedule() {
+  return {
+    notice: NURSERY_ADMISSION_NOTICE_2027_28,
+    schedule: ADMISSION_SCHEDULE_2027_28,
+    pointsCriteria: POINTS_CRITERIA,
+  };
+}
+
 export function calculatePoints(criteria: {
   distanceKm: number;
   hasSibling: boolean;

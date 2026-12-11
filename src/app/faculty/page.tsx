@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { sortByTimestampAsc } from "@/lib/public-content";
 
 interface StaffMember {
   id: string;
@@ -16,40 +16,31 @@ interface StaffMember {
 }
 
 export default function FacultyPage() {
-  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [allStaff, setAllStaff] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeDepartment, setActiveDepartment] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
-    let q = query(collection(db, "staff"), orderBy("createdAt", "asc"));
-    
-    if (activeDepartment !== "All") {
-      q = query(
-        collection(db, "staff"), 
-        where("department", "==", activeDepartment),
-        orderBy("createdAt", "asc")
-      );
-    }
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as StaffMember[];
-      setStaff(data);
-      setLoading(false);
+    return subscribePublicCollection<StaffMember>({
+      collectionName: "staff",
+      resourceKey: "staff",
+      transform: (rows) => sortByTimestampAsc(rows, "createdAt"),
+      onData: (data) => setAllStaff(data),
+      onSettled: () => setLoading(false),
     });
-
-    return () => unsubscribe();
-  }, [activeDepartment]);
+  }, []);
 
   const departments = ["All", "Leadership", "Academic", "Administration", "Sports", "Arts & Culture", "Science", "Mathematics", "Languages", "Computer", "Primary", "Pre-Primary"];
 
-  const filteredStaff = staff.filter(member => 
-    member.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    member.designation.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredStaff = allStaff.filter((member) => {
+    const matchesDept = activeDepartment === "All" || member.department === activeDepartment;
+    const q = searchQuery.toLowerCase();
+    const matchesSearch =
+      (member.name || "").toLowerCase().includes(q) ||
+      (member.designation || "").toLowerCase().includes(q);
+    return matchesDept && matchesSearch;
+  });
 
   return (
     <main className="flex-grow w-full max-w-[1280px] mx-auto md:px-margin-desktop px-margin-mobile py-section-padding">

@@ -1,5 +1,5 @@
 import { initializeApp, getApps } from "firebase/app";
-import { getAuth, signInAnonymously } from "firebase/auth";
+import { getAuth, signInAnonymously, type User } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
 
 const firebaseConfig = {
@@ -12,12 +12,21 @@ const firebaseConfig = {
   measurementId: process.env.NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID || "G-XR2LECN1D5"
 };
 
-// Initialize Firebase
+// Initialize Firebase (primary app for Admin & server routes)
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-let authPromise: Promise<any> | null = null;
+// Isolated Firebase app for public unauthenticated visitors so anonymous reads
+// never collide with or overwrite an Admin session in the browser.
+const publicApp =
+  getApps().find((existing) => existing.name === "publicReader") ||
+  initializeApp(firebaseConfig, "publicReader");
+const publicAuth = getAuth(publicApp);
+const publicDb = getFirestore(publicApp);
+
+let authPromise: Promise<User | null> | null = null;
+let publicAuthPromise: Promise<User | null> | null = null;
 
 export async function ensureAuth() {
   if (auth.currentUser) return auth.currentUser;
@@ -33,4 +42,22 @@ export async function ensureAuth() {
   return authPromise;
 }
 
-export { auth, db, app };
+/**
+ * Authenticates the isolated public reader session anonymously for client-side
+ * Firestore reads/feedback writes without affecting Admin auth state.
+ */
+export async function ensurePublicAuth() {
+  if (publicAuth.currentUser) return publicAuth.currentUser;
+  if (!publicAuthPromise) {
+    publicAuthPromise = signInAnonymously(publicAuth)
+      .then((cred) => cred.user)
+      .catch((err) => {
+        publicAuthPromise = null;
+        console.warn("Firebase public anonymous auth note:", err?.message || err);
+        return null;
+      });
+  }
+  return publicAuthPromise;
+}
+
+export { auth, db, app, publicAuth, publicDb, publicApp };

@@ -1,37 +1,57 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy, limit } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { filterAndSortNotices, formatPublicDate, sortNewsItems } from "@/lib/public-content";
 
 interface NewsItem {
   id: string;
   title: string;
   description: string;
-  eventDate: string;
+  eventDate?: string;
   category: string;
   imageUrl?: string;
-  createdAt: any;
+  isPinned?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+interface NoticeSummary {
+  id: string;
+  title: string;
+  category: string;
+  status?: string;
+  date?: unknown;
+  createdAt?: unknown;
 }
 
 export default function NewsPage() {
   const [news, setNews] = useState<NewsItem[]>([]);
-  const [notices, setNotices] = useState<any[]>([]);
+  const [notices, setNotices] = useState<NoticeSummary[]>([]);
   const [loading, setLoading] = useState(true);
+  const [selectedStoryId, setSelectedStoryId] = useState<string | null>(() => {
+    if (typeof window === "undefined") return null;
+    return new URLSearchParams(window.location.search).get("story");
+  });
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const selectedStory = news.find((n) => n.id === selectedStoryId) || null;
 
   useEffect(() => {
-    // Fetch News & Events
-    const newsQ = query(collection(db, "news"), orderBy("createdAt", "desc"), limit(6));
-    const unsubNews = onSnapshot(newsQ, (snapshot) => {
-      setNews(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as NewsItem)));
+    const unsubNews = subscribePublicCollection<NewsItem>({
+      collectionName: "news",
+      resourceKey: "news",
+      transform: (rows) => sortNewsItems(rows).slice(0, 24),
+      onData: (items) => setNews(items),
+      onSettled: () => setLoading(false),
     });
 
-    // Fetch Latest Notices
-    const noticesQ = query(collection(db, "notices"), orderBy("date", "desc"), limit(4));
-    const unsubNotices = onSnapshot(noticesQ, (snapshot) => {
-      setNotices(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })));
-      setLoading(false);
+    const unsubNotices = subscribePublicCollection<NoticeSummary>({
+      collectionName: "notices",
+      resourceKey: "notices",
+      transform: (rows) => filterAndSortNotices(rows, "All").slice(0, 4),
+      onData: (items) => setNotices(items),
     });
 
     return () => {
@@ -40,6 +60,48 @@ export default function NewsPage() {
     };
   }, []);
 
+  const openStory = useCallback((item: NewsItem) => {
+    setSelectedStoryId(item.id);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      url.searchParams.set("story", item.id);
+      window.history.replaceState({}, "", url.toString());
+    }
+  }, []);
+
+  const closeStory = useCallback(() => {
+    setSelectedStoryId(null);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (url.searchParams.has("story")) {
+        url.searchParams.delete("story");
+        window.history.replaceState({}, "", url.toString());
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!selectedStory) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeStory();
+    };
+    document.body.style.overflow = "hidden";
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [selectedStory, closeStory]);
+
+  const handleCopyLink = async (story: NewsItem) => {
+    if (typeof window === "undefined" || !navigator.clipboard) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("story", story.id);
+    await navigator.clipboard.writeText(url.toString());
+    setCopiedId(story.id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
+
   return (
     <main className="flex-grow">
       {/* Hero Section */}
@@ -47,7 +109,7 @@ export default function NewsPage() {
         <span className="font-label-caps text-secondary uppercase tracking-[0.3em] mb-4 block text-[10px] font-bold">Stay Updated</span>
         <h1 className="font-display-lg text-display-lg-mobile md:text-display-lg text-primary mb-6 uppercase tracking-tight">News & Editorial</h1>
         <p className="font-body-lg text-on-surface-variant leading-relaxed">
-          The latest updates, academic achievements, and official announcements from the Sarvada Modern School community.
+          The latest updates, academic achievements, and official announcements from the Sarvada Modern School community. Click any story to read in full.
         </p>
       </section>
 
@@ -58,30 +120,64 @@ export default function NewsPage() {
             <div className="w-8 h-8 border-2 border-primary border-t-transparent rounded-full animate-spin"></div>
             <p className="font-label-caps text-[10px] uppercase tracking-widest text-on-surface-variant">Syncing Editorial...</p>
           </div>
+        ) : news.length === 0 ? (
+          <div className="max-w-2xl mx-auto py-16 px-8 text-center bg-surface-container-lowest border border-dashed border-surface-variant">
+            <span className="material-symbols-outlined text-4xl text-on-surface-variant mb-3">article</span>
+            <h2 className="font-headline-sm text-primary uppercase tracking-wider mb-2">No Updates Published Yet</h2>
+            <p className="font-body-md text-on-surface-variant">
+              School news, events, and announcements will appear here as soon as they are published.
+            </p>
+          </div>
         ) : (
           <div className="columns-1 md:columns-2 lg:columns-3 gap-10 space-y-10">
             {news.map((item, index) => (
-              <article key={item.id} className={`break-inside-avoid bg-surface-container-lowest border border-surface-variant group hover:border-primary transition-all shadow-sm ${index === 0 ? 'md:col-span-2' : ''} overflow-hidden`}>
+              <article
+                key={item.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => openStory(item)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    openStory(item);
+                  }
+                }}
+                aria-label={`Read full update: ${item.title}`}
+                className={`break-inside-avoid bg-surface-container-lowest border border-surface-variant group hover:border-primary hover:shadow-lg transition-all shadow-sm cursor-pointer focus:outline-none focus:ring-2 focus:ring-primary ${index === 0 ? 'md:col-span-2' : ''} overflow-hidden`}
+              >
                 {item.imageUrl && (
                   <div className="w-full h-48 bg-surface-container overflow-hidden">
                     <img src={item.imageUrl} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
                   </div>
                 )}
                 <div className="p-8">
-                <div className="flex items-center gap-4 mb-6">
-                  <span className="font-label-caps text-[10px] text-secondary uppercase tracking-widest border border-secondary/30 px-2 py-0.5">{item.category}</span>
-                  <span className="font-body-sm text-on-surface-variant text-[10px] uppercase tracking-widest">
-                    {item.createdAt?.toDate ? item.createdAt.toDate().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recently'}
-                  </span>
-                </div>
-                <h2 className="font-headline-sm text-primary mb-4 group-hover:text-secondary transition-colors uppercase leading-tight">{item.title}</h2>
-                <div className="font-body-md text-on-surface-variant line-clamp-4 leading-relaxed mb-6 rich-content" dangerouslySetInnerHTML={{ __html: item.description }} />
-                {item.eventDate && (
-                  <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-widest">
-                    <span className="material-symbols-outlined text-[18px]">calendar_today</span>
-                    {item.eventDate}
+                  <div className="flex items-center gap-3 flex-wrap mb-6">
+                    {item.isPinned && (
+                      <span className="font-label-caps text-[10px] text-primary uppercase tracking-widest border border-primary/30 px-2 py-0.5 flex items-center gap-1">
+                        <span className="material-symbols-outlined text-[12px]">push_pin</span> Pinned
+                      </span>
+                    )}
+                    <span className="font-label-caps text-[10px] text-secondary uppercase tracking-widest border border-secondary/30 px-2 py-0.5">{item.category}</span>
+                    <span className="font-body-sm text-on-surface-variant text-[10px] uppercase tracking-widest">
+                      {formatPublicDate(item.createdAt || item.updatedAt)}
+                    </span>
                   </div>
-                )}
+                  <h2 className="font-headline-sm text-primary mb-4 group-hover:text-secondary transition-colors uppercase leading-tight">{item.title}</h2>
+                  <div className="font-body-md text-on-surface-variant line-clamp-4 leading-relaxed mb-6 rich-content" dangerouslySetInnerHTML={{ __html: item.description }} />
+                  <div className="flex items-center justify-between gap-4 pt-4 border-t border-surface-variant/40">
+                    {item.eventDate ? (
+                      <div className="flex items-center gap-2 text-primary font-bold text-xs uppercase tracking-widest">
+                        <span className="material-symbols-outlined text-[16px]">calendar_today</span>
+                        {item.eventDate}
+                      </div>
+                    ) : (
+                      <span />
+                    )}
+                    <span className="inline-flex items-center gap-1.5 font-label-caps text-[10px] uppercase tracking-widest text-secondary group-hover:text-primary font-bold transition-colors">
+                      Read Full Story
+                      <span className="material-symbols-outlined text-[16px] group-hover:translate-x-1 transition-transform">arrow_forward</span>
+                    </span>
+                  </div>
                 </div>
               </article>
             ))}
@@ -101,22 +197,134 @@ export default function NewsPage() {
             </Link>
           </div>
           <div className="lg:col-span-8 bg-surface-container-lowest border border-surface-variant p-8 shadow-xl">
-             <ul className="divide-y divide-surface-variant">
+            {notices.length === 0 ? (
+              <p className="font-body-md text-on-surface-variant italic py-6 text-center">
+                No official circulars currently posted.
+              </p>
+            ) : (
+              <ul className="divide-y divide-surface-variant">
                 {notices.map((notice) => (
-                  <li key={notice.id} className="py-6 flex justify-between items-center group">
-                    <div>
-                      <h4 className="font-headline-sm text-primary group-hover:text-secondary transition-colors">{notice.title}</h4>
-                      <p className="font-body-sm text-on-surface-variant uppercase text-[10px] tracking-widest mt-1">{notice.category}</p>
-                    </div>
-                    <Link href="/notices" className="text-on-surface-variant hover:text-primary transition-colors">
-                      <span className="material-symbols-outlined">visibility</span>
+                  <li key={notice.id} className="group">
+                    <Link href="/notices" className="py-6 flex justify-between items-center gap-4 block">
+                      <div>
+                        <h4 className="font-headline-sm text-primary group-hover:text-secondary transition-colors">{notice.title}</h4>
+                        <p className="font-body-sm text-on-surface-variant uppercase text-[10px] tracking-widest mt-1">{notice.category}</p>
+                      </div>
+                      <span className="text-on-surface-variant group-hover:text-primary transition-colors">
+                        <span className="material-symbols-outlined">visibility</span>
+                      </span>
                     </Link>
                   </li>
                 ))}
-             </ul>
+              </ul>
+            )}
           </div>
         </div>
       </section>
+
+      {/* Full Editorial Reader Modal */}
+      {selectedStory && (
+        <div
+          className="fixed inset-0 z-[80] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 md:p-8"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="story-modal-title"
+          onClick={closeStory}
+        >
+          <div
+            className="bg-surface-container-lowest border border-surface-variant shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-6 md:px-8 py-4 border-b border-surface-variant bg-surface-container-low flex items-center justify-between gap-4 shrink-0">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                {selectedStory.isPinned && (
+                  <span className="font-label-caps text-[10px] text-primary uppercase tracking-widest border border-primary/30 px-2 py-0.5 flex items-center gap-1 bg-white">
+                    <span className="material-symbols-outlined text-[12px]">push_pin</span> Pinned
+                  </span>
+                )}
+                <span className="font-label-caps text-[10px] text-secondary uppercase tracking-widest border border-secondary/30 px-2 py-0.5 bg-white">
+                  {selectedStory.category}
+                </span>
+                <span className="font-body-sm text-on-surface-variant text-[11px] uppercase tracking-widest">
+                  {formatPublicDate(selectedStory.createdAt || selectedStory.updatedAt)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleCopyLink(selectedStory)}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 border border-surface-variant bg-white hover:border-primary text-xs font-label-caps uppercase tracking-wider text-primary transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[15px]">
+                    {copiedId === selectedStory.id ? "check" : "share"}
+                  </span>
+                  {copiedId === selectedStory.id ? "Link Copied" : "Share"}
+                </button>
+                <button
+                  type="button"
+                  onClick={closeStory}
+                  aria-label="Close update"
+                  className="p-1.5 border border-surface-variant bg-white hover:bg-surface-container text-primary transition-colors cursor-pointer"
+                >
+                  <span className="material-symbols-outlined text-[20px]">close</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Modal Body */}
+            <div className="overflow-y-auto p-6 md:p-10 space-y-6">
+              <h2
+                id="story-modal-title"
+                className="font-headline-md md:font-display-sm text-primary uppercase leading-tight"
+              >
+                {selectedStory.title}
+              </h2>
+
+              {selectedStory.eventDate && (
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 bg-surface-container border border-surface-variant text-primary font-bold text-xs uppercase tracking-widest">
+                  <span className="material-symbols-outlined text-[16px] text-secondary">calendar_today</span>
+                  {selectedStory.eventDate}
+                </div>
+              )}
+
+              {selectedStory.imageUrl && (
+                <div className="w-full bg-surface-container border border-surface-variant overflow-hidden">
+                  <img
+                    src={selectedStory.imageUrl}
+                    alt={selectedStory.title}
+                    className="w-full max-h-[420px] object-contain mx-auto"
+                  />
+                </div>
+              )}
+
+              <div
+                className="font-body-md text-on-surface leading-relaxed rich-content space-y-4"
+                dangerouslySetInnerHTML={{
+                  __html: selectedStory.description || "<p>No additional details provided.</p>",
+                }}
+              />
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 md:px-8 py-4 border-t border-surface-variant bg-surface-container-low flex items-center justify-between shrink-0">
+              <Link
+                href="/admissions"
+                className="font-label-caps text-[10px] uppercase tracking-widest text-secondary hover:text-primary font-bold"
+              >
+                Admissions & Enquiries →
+              </Link>
+              <button
+                type="button"
+                onClick={closeStory}
+                className="px-6 py-2 bg-primary text-on-primary font-label-caps text-xs uppercase tracking-widest hover:bg-secondary transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

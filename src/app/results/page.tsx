@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { sortByTimestampDesc } from "@/lib/public-content";
 
 interface ResultItem {
   id: string;
@@ -19,16 +19,13 @@ export default function ResultsPage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const q = query(collection(db, "results"), orderBy("createdAt", "desc"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as ResultItem[];
-      setResults(data);
-      setLoading(false);
+    return subscribePublicCollection<ResultItem>({
+      collectionName: "results",
+      resourceKey: "results",
+      transform: (rows) => sortByTimestampDesc(rows, "createdAt"),
+      onData: (data) => setResults(data),
+      onSettled: () => setLoading(false),
     });
-    return () => unsubscribe();
   }, []);
 
   return (

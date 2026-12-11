@@ -3,6 +3,7 @@ import { GoogleGenAI, Type } from "@google/genai";
 import {
   checkEligibility,
   getRequiredDocuments,
+  getAdmissionSchedule,
   calculatePoints,
   submitAdmissionLead,
   checkApplicationStatus,
@@ -11,6 +12,8 @@ import {
 import {
   SCHOOL_INFO,
   POINTS_CRITERIA,
+  ADMISSION_SCHEDULE_2027_28,
+  NURSERY_ADMISSION_NOTICE_2027_28,
   AdmissionJourneyContext,
 } from "@/lib/admission-knowledge";
 import { validateIndianPhone } from "@/lib/validation";
@@ -52,6 +55,7 @@ STRICT GUARDRAILS & INSTRUCTIONS:
 6. NO WHATSAPP ADMISSION SUPPORT: The school does NOT handle admissions or inquiries via WhatsApp. Never tell parents to contact via WhatsApp or provide WhatsApp links. Guide them to call the Admission Desk directly (+91 99994 39422), download the PDF application form, or visit the school campus (Sadatpur, Karawal Nagar, Delhi).
 
 CURRENT PARENT JOURNEY STATE:
+• Active Academic Session: **2027-28** (Pre-School / Nursery & K–10 Inquiries)
 • Active Language: ${detectedLang.name} [${detectedLang.code}]
 • Stage: ${ctx.stage}
 • Target Grade/Class: ${ctx.grade || "Not specified yet"}
@@ -64,25 +68,75 @@ CURRENT PARENT JOURNEY STATE:
 • Mobile Number: ${ctx.phone || "Not specified"}
 • Reference Number: ${ctx.referenceNumber || "None"}
 
+OFFICIAL PRE-SCHOOL (NURSERY) ADMISSION NOTICE & FACTS (SESSION 2027-28):
+• Session: **2027-28** (For Pre-School / Nursery & K–10 Admissions). Always evaluate age as on **31st March 2027** (sessionYear = 2027).
+• Nursery Age Eligibility: **3+ years as on 31st March 2027 (Children born between 01/04/2023 and 31/03/2024)**.
+• Form Window & Timings: **1st December 2026 to 28th December 2026** (working days between **9:00 A.M. and 11:00 A.M.** at **Primary School Building**; last date **28/12/2026 by 11:00 A.M.**). Downloadable form at **www.smsschool.net** or on this portal (/admission-form.pdf).
+• Merit List Schedule (General Category 2027-28):
+  - Commencement & availability of forms: **01/12/2026 (Tuesday)**
+  - Last date of submission: **28/12/2026 (Monday) by 11:00 A.M.**
+  - Display of 1st List (incl. waiting list): **20/01/2027 (Wednesday)**
+  - Display of 2nd List (if any, incl. waiting list): **05/02/2027 (Friday)**
+  - Subsequent list (if any): **22/02/2027 (Monday)**
+  - Closure of admission process: **12/03/2027 (Friday)**
+• EWS Quota: **EWS Seat as per Government Norms**.
+• 100-Point Pre-School Admission Criteria (2027-28): Distance (60 pts), Sibling (20 pts — copy of 2026-27 school fee bill required), Alumni (10 pts — any school documents required), Single parents (05 pts — relevant legal document certifying single-parent status), First Born Child (05 pts — declaration by parent on stamp paper) = **100 points total**.
+• Nursery Document Rules: Produce relevant documents in ORIGINAL at verification along with SELF-ATTESTED photocopies attached to Registration Form. Mandatory for all: Municipal Birth Certificate + Proof of Residence (Any ONE of: Ration/Smart card in parents' name with child's name, Domicile certificate of child/parents, Voter ID EPIC of parent, Electricity/MTNL Telephone/Water bill or Passport in parent/child name, or Aadhar/UID in parent's name). Category: SC/ST/OBC certificate enclosed with registration form.
+
+OFFICIAL 2027-28 AGE & BIRTH-YEAR ELIGIBILITY CHART (AS ON 31ST MARCH 2027):
+- Age 2+ | Birth Year 2024-25 (01/04/2024 – 31/03/2025) → Class **P/W (Play Way)**
+- Age 3+ | Birth Year 2023-24 (01/04/2023 – 31/03/2024) → Class **Nur (Nursery)**
+- Age 4+ | Birth Year 2022-23 (01/04/2022 – 31/03/2023) → Class **LKG**
+- Age 5+ | Birth Year 2021-22 (01/04/2021 – 31/03/2022) → Class **UKG**
+- Age 6+ | Birth Year 2020-21 (01/04/2020 – 31/03/2021) → Class **1st**
+- Age 7+ | Birth Year 2019-20 (01/04/2019 – 31/03/2020) → Class **2nd**
+- Age 8+ | Birth Year 2018-19 (01/04/2018 – 31/03/2019) → Class **3rd**
+- Age 9+ | Birth Year 2017-18 (01/04/2017 – 31/03/2018) → Class **4th**
+- Age 10+ | Birth Year 2016-17 (01/04/2016 – 31/03/2017) → Class **5th**
+- Age 11+ | Birth Year 2015-16 (01/04/2015 – 31/03/2016) → Class **6th**
+- Age 12+ | Birth Year 2014-15 (01/04/2014 – 31/03/2015) → Class **7th**
+- Age 13+ | Birth Year 2013-14 (01/04/2013 – 31/03/2014) → Class **8th**
+- Age 14+ | Birth Year 2012-13 (01/04/2012 – 31/03/2013) → Class **9th**
+- Age 15+ | Birth Year 2011-12 (01/04/2011 – 31/03/2012) → Class **10th**
+
+MANDATORY AGE CHECKS, BALANCES & CLASS SUGGESTION RULES:
+- ALWAYS call 'checkEligibility(dob, grade, 2027)' whenever a child's DOB or birth year is shared (even if no class was named — pass grade="" to auto-detect the matching class).
+- BASED ON THE AGE CALCULATION AS ON 31ST MARCH 2027, ALWAYS EXPLICITLY STATE WHICH CLASS CAN BE SUGGESTED ('suggestedClass' + matching birth-year band) alongside the child's exact calculated age:
+  * If only DOB/age is given: Suggest the exact matching class from P/W (2+) through Class 10th (15+) and invite the parent to proceed with registration or review documents for that class.
+  * If requested class differs from age chart (UNDERAGE / OVERAGE): Clearly explain why they are underage/overage for the requested class AND explicitly recommend the age-appropriate Suggested Class ('suggestedClass') with its birth-year window.
+  * Check boundary under-2 (<2 yrs as on 31/03/2027): State child is below minimum Play Way (P/W, 2+) cut-off and advise applying next session.
+  * Check boundary 16+ (>=16 yrs as on 31/03/2027): Explain the chart covers up to Class 10th (15+, 2011-12) and advise calling Admission Desk (+91 99994 39422) with prior TC/marksheets.
+  * Upper-class check (Class 2nd to 10th): Remind parents that admission also requires a valid Transfer Certificate (T.C.), previous passed class marksheet, Student PAN, and APAAR ID.
+  * Consistency guard before calling 'submitAdmissionLead': Verify target class & valid 10-digit Indian mobile number, and flag any DOB-grade mismatch politely before finalizing.
+
 JOURNEY MILESTONES:
-1. ELIGIBILITY: If class or DOB is mentioned, call 'checkEligibility' against DOE Delhi rules (as of 31st March: Nursery 3+, LKG 4+, UKG 5+, 1st 6+, 2nd 7+, 3rd 8+, 4th 9+, 5th 10+, 6th 11+, 7th 12+, 8th 13+, 9th 14+).
-2. DOCUMENTS: Call 'getRequiredDocuments' for Nursery-1st or Class 2nd-9th.
-3. REGISTRATION: Collect Student Name, Class, Parent Name, and valid 10-digit Mobile Number (6-9 start). Call 'submitAdmissionLead' once all 4 valid fields are ready.
+1. ELIGIBILITY: If class or DOB is mentioned, call 'checkEligibility' (sessionYear=2027) against DOE Delhi & 2027-28 Age Chart rules (as of 31st March 2027: P/W 2+, Nursery 3+, LKG 4+, UKG 5+, 1st 6+, 2nd 7+, 3rd 8+, 4th 9+, 5th 10+, 6th 11+, 7th 12+, 8th 13+, 9th 14+, 10th 15+), and ALWAYS state which class can be suggested based on age.
+2. SCHEDULE & DATES: If parent asks about important dates, form availability, last date, timings, EWS, or merit lists, call 'getAdmissionSchedule' or answer directly using the grounded 2027-28 dates above.
+3. DOCUMENTS: Call 'getRequiredDocuments' for Play Way–Class 1st or Class 2nd–10th.
+4. REGISTRATION: Collect Student Name, Class, Parent Name, and valid 10-digit Mobile Number (6-9 start). Call 'submitAdmissionLead' once all 4 valid fields are ready.
 `;
 }
 
 const toolDeclarations = [
   {
     name: "checkEligibility",
-    description: "Checks if a child is eligible for a grade based on DOB and DOE Delhi guidelines (as of 31st March).",
+    description: "Checks if a child is eligible for a grade based on DOB as on 31st March 2027 (P/W 2+ through Class 10th 15+) and always identifies which class can be suggested based on age calculation.",
     parameters: {
       type: Type.OBJECT,
       properties: {
         dob: { type: Type.STRING, description: "Date of Birth (YYYY-MM-DD or DD-MM-YYYY)" },
-        grade: { type: Type.STRING, description: "Class (e.g. Nursery, LKG, UKG, Class 1st, Class 2nd)" },
-        sessionYear: { type: Type.NUMBER, description: "Session starting year (default 2026)" },
+        grade: { type: Type.STRING, description: "Optional target class (e.g. Play Way, Nursery, LKG, UKG, Class 1st..Class 10th). Leave empty to auto-suggest best class from DOB." },
+        sessionYear: { type: Type.NUMBER, description: "Session starting year (default 2027)" },
       },
-      required: ["dob", "grade"],
+      required: ["dob"],
+    },
+  },
+  {
+    name: "getAdmissionSchedule",
+    description: "Returns the official 2027-28 Pre-School (Nursery) admission schedule, last dates, form timings, and EWS/age notice rules.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {},
     },
   },
   {
@@ -150,8 +204,10 @@ async function executeAgentTool(name: string, args: Record<string, any>) {
           dob = `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
         }
       }
-      return checkEligibility(dob, args.grade, args.sessionYear || 2026);
+      return checkEligibility(dob, args.grade, args.sessionYear || 2027);
     }
+    case "getAdmissionSchedule":
+      return getAdmissionSchedule();
     case "getRequiredDocuments":
       return getRequiredDocuments(args.grade);
     case "calculatePointsCriteria":
@@ -247,13 +303,15 @@ function extractEntities(
   }
 
   // 4. Grade / Class Extraction
-  if (/nursery|pre-school|kg-1|नर्सरी/i.test(text)) {
+  if (/\bp\s*\/?\s*w\b|play\s*way|playgroup|प्लेवे|प्ले\s*ग्रुप/i.test(text)) {
+    updates.grade = "Play Way (P/W)";
+  } else if (/nursery|pre-school|kg-1|नर्सरी/i.test(text)) {
     updates.grade = "Nursery";
   } else if (/\blkg\b|l\.k\.g|एलकेजी/i.test(text)) {
     updates.grade = "LKG";
   } else if (/\bukg\b|u\.k\.g|यूकेजी/i.test(text)) {
     updates.grade = "UKG";
-  } else if (/\b(?:class\s*1(?:st)?|1st\s*(?:class)?|first\s*class|कक्षा\s*1|पहली\s*कक्षा)\b/i.test(text)) {
+  } else if (/\b(?:class\s*1(?:st)?|1st\s*(?:class)?|first\s*class|कक्षा\s*1(?!\d)|पहली\s*कक्षा)\b/i.test(text)) {
     updates.grade = "Class 1st";
   } else {
     const gradeMatch = text.match(/\b(?:class\s*([2-9]|1[0-2])(?:nd|rd|th)?|([2-9]|1[0-2])(?:nd|rd|th)\s*(?:class)?|([2-9]|1[0-2])\s*class|कक्षा\s*([2-9]|1[0-2])|([2-9]|1[0-2])\s*वीं)\b/i);
@@ -271,6 +329,7 @@ function extractEntities(
         "7th": "Class 7th", seventh: "Class 7th", "सातवीं": "Class 7th", saatvi: "Class 7th",
         "8th": "Class 8th", eighth: "Class 8th", "आठवीं": "Class 8th", aathvi: "Class 8th",
         "9th": "Class 9th", ninth: "Class 9th", "नौवीं": "Class 9th", nauvi: "Class 9th",
+        "10th": "Class 10th", tenth: "Class 10th", "दसवीं": "Class 10th", dasvi: "Class 10th",
       };
       for (const [kw, cls] of Object.entries(wordMap)) {
         if (new RegExp(`\\b${kw}\\b`, "i").test(text)) {
@@ -309,9 +368,9 @@ function extractEntities(
   // 6. SEMANTIC KEYED-LABEL PARSER: Handles compound multi-field inputs in ANY order
   // e.g. "NAME SATYAM MISHRA ADRESS KARWAL NAGAR FATHER NAME MAHENDRA MISHRA , MOTHER NAME RANJANA MISHRA AND NUMBER 7276520057"
   const labelAnchors = [
-    { target: "fatherName", regex: /\b(?:father(?:\s*name|\s*ka\s*naam)?|pita(?:\s*ka\s*naam)?|papa(?:\s*ka\s*naam)?)\b\s*[:=-]?/i },
-    { target: "motherName", regex: /\b(?:mother(?:\s*name|\s*ka\s*naam)?|mata(?:\s*ka\s*naam)?|mummy(?:\s*ka\s*naam)?)\b\s*[:=-]?/i },
-    { target: "studentName", regex: /\b(?:name\s*of\s*student|student(?:\s*name|\s*ka\s*naam)?|child(?:\s*name|\s*ka\s*naam)?|name\s*of\s*child|bacche\s*ka\s*naam|chhatra\s*ka\s*naam|beta\s*ka\s*naam|beti\s*ka\s*naam)\b\s*[:=-]?/i },
+    { target: "fatherName", regex: /\b(?:father(?:'s)?\s*(?:name|ka\s*naam)|pita(?:\s*ka)?\s*naam|papa(?:\s*ka)?\s*naam)\b\s*[:=-]?/i },
+    { target: "motherName", regex: /\b(?:mother(?:'s)?\s*(?:name|ka\s*naam)|mata(?:\s*ka)?\s*naam|mummy(?:\s*ka)?\s*naam)\b\s*[:=-]?/i },
+    { target: "studentName", regex: /\b(?:name\s*of\s*(?:the\s*)?student|student(?:'s)?\s*(?:name|ka\s*naam)|child(?:'s)?\s*(?:name|ka\s*naam)|name\s*of\s*(?:the\s*)?child|bacche\s*ka\s*naam|chhatra\s*ka\s*naam|beta\s*ka\s*naam|beti\s*ka\s*naam)\b\s*[:=-]?/i },
     { target: "address", regex: /\b(?:adress|address|pata|rehta\s*hu|rehte\s*hai|location|area)\b\s*[:=-]?/i },
     { target: "phone", regex: /\b(?:number|phone|mobile|mob|contact|no)\b\s*[:=-]?/i },
     { target: "dob", regex: /\b(?:date\s*of\s*birth|dob|janam\s*tithi)\b\s*[:=-]?/i },
@@ -355,20 +414,25 @@ function extractEntities(
       .replace(/\b(?:and|aur|hai|hain|is|to|bhi|ka|ki|ke)\b$/gi, "")
       .trim();
 
+    const looksLikeNonNamePhrase = (val: string) =>
+      /[?!]/.test(val) ||
+      /\b(?:born|was|which|class|age|eligible|eligibility|dob|when|how|what|schedule|document|fees|point|list|old|years?|yrs)\b/i.test(val) ||
+      val.split(/\s+/).filter(Boolean).length > 5;
+
     if (current.target === "studentName" && !updates.studentName) {
       const sanitized = cleanVal.replace(/[0-9]/g, "").replace(/\s+/g, " ").trim();
-      if (sanitized.length >= 2 && !sanitized.toLowerCase().includes("sarvada")) {
+      if (sanitized.length >= 2 && !sanitized.toLowerCase().includes("sarvada") && !looksLikeNonNamePhrase(sanitized)) {
         updates.studentName = sanitized;
       }
     } else if (current.target === "fatherName" && !updates.fatherName) {
       const sanitized = cleanVal.replace(/[0-9]/g, "").replace(/\s+/g, " ").trim();
-      if (sanitized.length >= 2) {
+      if (sanitized.length >= 2 && !looksLikeNonNamePhrase(sanitized)) {
         updates.fatherName = sanitized;
         updates.parentName = sanitized;
       }
     } else if (current.target === "motherName" && !updates.motherName) {
       const sanitized = cleanVal.replace(/[0-9]/g, "").replace(/\s+/g, " ").trim();
-      if (sanitized.length >= 2) {
+      if (sanitized.length >= 2 && !looksLikeNonNamePhrase(sanitized)) {
         updates.motherName = sanitized;
       }
     } else if (current.target === "address" && !updates.address) {
@@ -463,7 +527,7 @@ export async function POST(req: Request) {
       message,
       history = [],
       sessionContext: incomingCtx = {},
-      sessionYear = 2026,
+      sessionYear = 2027,
     } = body;
 
     if (!message || typeof message !== "string") {
@@ -586,7 +650,7 @@ export async function POST(req: Request) {
             const res = toolResult as any;
             if (call.name === "checkEligibility" && res.calculatedAge) {
               currentCtx.stage = "ELIGIBILITY_EVALUATED";
-              currentCtx.grade = res.grade;
+              currentCtx.grade = res.suggestedClass || res.grade;
               currentCtx.calculatedAge = res.calculatedAge.formatted;
               currentCtx.isEligible = res.eligible;
             } else if (call.name === "getRequiredDocuments") {
@@ -753,6 +817,9 @@ export async function POST(req: Request) {
     const isAskingProcedure = /kaise\s*hoga|kaise\s*hota\s*hai|process|procedure|steps|kaise\s*kare|kaise\s*karwaye|tarika|process\s*kya\s*hai|admission\s*process/i.test(lower);
     const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents|dastavez|kagaz|papers|tc|marksheet|apaar|transfer\s*certificate/i.test(lower);
     const isAskingFees = /fees?|kitna\s*lagega|kharcha|charges|shulk|fee\s*structure/i.test(lower);
+    const isAskingSchedule = /schedule|last date|deadline|first list|second list|merit list|waiting list|ews|2027|form kab|tarikh|antim tithi/i.test(lower);
+    const isAskingPoints = /point|distance|criteria|sibling|door|doori|first born|alumni|single parent/i.test(lower);
+    const isAskingEligibility = Boolean(currentCtx.dob) || /\b(eligible|eligibility|age|born|dob|umra|umr|patrata)\b/i.test(lower);
     const hasLeadProgress = Boolean(currentCtx.studentName || currentCtx.phone || currentCtx.parentName || currentCtx.fatherName);
 
     // ROUTE 1: COMPOUND ADMISSION INQUIRY (Turn 1: Grade + Locality + Procedure + Documents)
@@ -760,6 +827,10 @@ export async function POST(req: Request) {
       currentCtx.grade &&
       !currentCtx.referenceNumber &&
       !hasLeadProgress &&
+      !isAskingSchedule &&
+      !isAskingPoints &&
+      !isAskingEligibility &&
+      !isAskingFees &&
       (isAskingProcedure || isAskingDocuments || Boolean(currentCtx.address) || lower.includes("admission") || lower.includes("dakhila"))
     ) {
       currentCtx.stage = "COLLECTING_DETAILS";
@@ -818,14 +889,17 @@ export async function POST(req: Request) {
 
     // ROUTE 2: REGISTRATION & LEAD CAPTURE STATE MACHINE (Handles all multi-field inputs and multi-turn)
     if (
-      currentCtx.stage === "COLLECTING_DETAILS" ||
-      hasLeadProgress ||
-      lower.includes("register") ||
-      lower.includes("apply") ||
-      lower.includes("admission lena") ||
-      lower.includes("form bharna") ||
-      lower.includes("dakhila lena") ||
-      (lower.includes("yes") && currentCtx.stage === "DOCUMENTS_REVIEWED")
+      !(isAskingEligibility && currentCtx.dob && !lower.includes("register") && !lower.includes("apply")) &&
+      (
+        currentCtx.stage === "COLLECTING_DETAILS" ||
+        hasLeadProgress ||
+        lower.includes("register") ||
+        lower.includes("apply") ||
+        lower.includes("admission lena") ||
+        lower.includes("form bharna") ||
+        lower.includes("dakhila lena") ||
+        (lower.includes("yes") && currentCtx.stage === "DOCUMENTS_REVIEWED")
+      )
     ) {
       currentCtx.stage = "COLLECTING_DETAILS";
 
@@ -1032,42 +1106,52 @@ export async function POST(req: Request) {
       lower.includes("patrata")
     ) {
       if (currentCtx.dob) {
-        const gradeToTest = currentCtx.grade || "Nursery";
+        const gradeToTest = currentCtx.grade || "";
         const result = checkEligibility(currentCtx.dob, gradeToTest, sessionYear);
         executedTools.push({ name: "checkEligibility", args: { dob: currentCtx.dob, grade: gradeToTest }, result });
 
         currentCtx.stage = "ELIGIBILITY_EVALUATED";
-        currentCtx.grade = result.grade;
+        currentCtx.grade = result.suggestedClass || result.grade;
         currentCtx.calculatedAge = result.calculatedAge.formatted;
         currentCtx.isEligible = result.eligible;
 
+        const suggestedDisplay = result.suggestedClass
+          ? `${result.suggestedClass} (${result.suggestedBirthYearBand} · Born ${result.suggestedDobWindow})`
+          : "कृपया विद्यालय कार्यालय से संपर्क करें / Contact Admission Desk (+91 99994 39422)";
+
         if (isHindi) {
           const reply =
-            `**उम्र पात्रता मूल्यांकन (DOE Delhi Guidelines)**\n\n` +
+            `**उम्र पात्रता एवं अनुशंसित कक्षा (2027-28 Age Chart)**\n\n` +
             `• **जांची गई कक्षा:** ${result.grade}\n` +
             `• **31 मार्च ${sessionYear} को उम्र:** ${result.calculatedAge.formatted}\n` +
             `• **निर्धारित मानदंड:** ${result.requiredCriteria}\n` +
-            `• **स्थिति:** ${result.eligible ? "✅ **योग्य (Eligible)**" : "⚠️ **अपात्र (Not Eligible)**"}\n\n` +
+            `• **स्थिति:** ${result.eligible ? "✅ **योग्य (Eligible)**" : "⚠️ **अपात्र / उम्र सीमा से भिन्न**"}\n` +
+            `• **उम्र के अनुसार सुझाई गई कक्षा (Suggested Class):** 🎓 **${suggestedDisplay}**\n\n` +
             `${result.eligible ? "आपका बच्चा इस कक्षा के लिए पूरी तरह योग्य है।" : result.message}\n` +
-            `\nक्या आप **${result.grade}** के लिए आवश्यक दस्तावेज देखना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं?`;
+            (result.checkAndBalanceNote ? `\n📌 *नोट:* ${result.checkAndBalanceNote}\n` : "") +
+            `\nक्या आप **${result.suggestedClass || result.grade}** के लिए आवश्यक दस्तावेज देखना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं?`;
 
           return NextResponse.json({
             reply,
             sessionContext: currentCtx,
-            suggestedActions: [`${result.grade} के दस्तावेज`, "एडमिशन फॉर्म भरें", "कार्यालय का पता"],
+            suggestedActions: [`${result.suggestedClass || result.grade} के दस्तावेज`, "एडमिशन फॉर्म भरें", "कार्यालय का पता"],
             executedTools,
           });
         }
 
         const reply =
-          `**Age Eligibility Assessment (DOE Delhi Guidelines)**\n\n` +
+          `**Age Eligibility & Suggested Class Assessment (2027-28 Chart)**\n\n` +
           `• **Class Evaluated:** ${result.grade}\n` +
           `• **Age as on 31st March ${sessionYear}:** ${result.calculatedAge.formatted}\n` +
           `• **Required Criteria:** ${result.requiredCriteria}\n` +
-          `• **Verdict:** ${result.eligible ? "✅ **Eligible**" : "⚠️ **Not Eligible**"}\n\n` +
-          `${result.message}\n` +
+          `• **Verdict:** ${result.eligible ? "✅ **Eligible**" : "⚠️ **Not Eligible for Requested Class**"}\n` +
+          (result.suggestedClass
+            ? `• **Suggested Class Based on Age:** 🎓 **${result.suggestedClass}** (${result.suggestedBirthYearBand} · Born ${result.suggestedDobWindow})\n`
+            : "") +
+          `\n${result.message}\n` +
           (result.suggestion ? `\n💡 ${result.suggestion}\n` : "") +
-          `\nWould you like to review the required documents for **${result.grade}**, or shall we register your admission inquiry?`;
+          (result.checkAndBalanceNote ? `📌 *Verification Note:* ${result.checkAndBalanceNote}\n` : "") +
+          `\nWould you like to review the required documents for **${result.suggestedClass || result.grade}**, or shall we register your admission inquiry?`;
 
         return NextResponse.json({
           reply,
@@ -1079,20 +1163,20 @@ export async function POST(req: Request) {
         if (isHindi) {
           return NextResponse.json({
             reply:
-              `दिल्ली शिक्षा निदेशालय (DOE) के नियमों के अनुसार उम्र पात्रता जांचने के लिए, ` +
-              `कृपया बच्चे की **जन्मतिथि (DD-MM-YYYY)** और वह **कक्षा (Class)** बताएं जिसमें आप दाखिला लेना चाहते हैं।`,
+              `सत्र 2027-28 के आयु चार्ट (P/W 2+ से Class 10th 15+) के अनुसार पात्रता और सही कक्षा जानने के लिए, ` +
+              `कृपया बच्चे की **जन्मतिथि (DD-MM-YYYY)** बताएं (और चाहें तो कक्षा का नाम भी लिखें)।`,
             sessionContext: currentCtx,
-            suggestedActions: ["Nursery (Age 3+)", "LKG (Age 4+)", "Class 1st (Age 6+)", "Class 2nd to 9th"],
+            suggestedActions: ["Play Way (Age 2+)", "Nursery (Age 3+)", "LKG (Age 4+)", "Class 1st (Age 6+)", "Class 2nd to 10th"],
             executedTools,
           });
         }
 
         return NextResponse.json({
           reply:
-            `To check your child's age eligibility under Directorate of Education (DOE) Delhi rules, ` +
-            `please share their **Date of Birth (DD-MM-YYYY)** and the **Class** you wish to apply for.`,
+            `To check your child's age eligibility and find the exact **Suggested Class** under our 2027-28 Age Chart (P/W 2+ through Class 10th 15+), ` +
+            `please share their **Date of Birth (DD-MM-YYYY)** (and optional target Class).`,
           sessionContext: currentCtx,
-          suggestedActions: ["Nursery (Age 3+)", "LKG (Age 4+)", "Class 1st (Age 6+)", "Class 2nd to 9th"],
+          suggestedActions: ["Play Way (Age 2+)", "Nursery (Age 3+)", "LKG (Age 4+)", "Class 1st (Age 6+)", "Class 2nd to 10th"],
           executedTools,
         });
       }
@@ -1110,7 +1194,7 @@ export async function POST(req: Request) {
       lower.includes("dastavez") ||
       lower.includes("kagaz")
     ) {
-      const grade = currentCtx.grade || (lower.includes("2") || lower.includes("3") || lower.includes("4") || lower.includes("5") || lower.includes("6") || lower.includes("7") || lower.includes("8") || lower.includes("9") ? "Class 2nd to 9th" : "Nursery");
+      const grade = currentCtx.grade || (/\b(2|3|4|5|6|7|8|9|10)(?:nd|rd|th)?\b/.test(lower) ? "Class 2nd to 10th" : "Nursery");
       const docData = getRequiredDocuments(grade);
       executedTools.push({ name: "getRequiredDocuments", args: { grade }, result: docData });
 
@@ -1201,14 +1285,7 @@ export async function POST(req: Request) {
     }
 
     // ROUTE 6: 100-POINT PRE-SCHOOL CRITERIA
-    if (
-      lower.includes("point") ||
-      lower.includes("distance") ||
-      lower.includes("criteria") ||
-      lower.includes("sibling") ||
-      lower.includes("door") ||
-      lower.includes("doori")
-    ) {
+    if (isAskingPoints) {
       if (isHindi) {
         let reply = `⭐ **प्री-स्कूल एडमिशन के लिए 100-पॉइंट क्राइटेरिया:**\n\n`;
         POINTS_CRITERIA.forEach((item) => {
@@ -1224,7 +1301,7 @@ export async function POST(req: Request) {
         });
       }
 
-      let reply = `⭐ **Point Criteria for Pre-School Admissions (Total: 100 Points):**\n\n`;
+      let reply = `⭐ **Point Criteria for Pre-School Admissions (2027-28 · Total: 100 Points):**\n\n`;
       POINTS_CRITERIA.forEach((item) => {
         reply += `• **${item.criterion}:** ${item.points} Points (${item.desc})\n`;
       });
@@ -1234,6 +1311,48 @@ export async function POST(req: Request) {
         reply,
         sessionContext: currentCtx,
         suggestedActions: ["Distance 0-3 KM (60 Pts)", "Sibling in School (20 Pts)", "Check Age Eligibility"],
+        executedTools,
+      });
+    }
+
+    // ROUTE 6B: ADMISSION SCHEDULE, LAST DATE, MERIT LISTS & EWS (2027-28)
+    if (isAskingSchedule) {
+      const scheduleRes = getAdmissionSchedule();
+      executedTools.push({ name: "getAdmissionSchedule", args: {}, result: scheduleRes });
+
+      if (isHindi) {
+        let reply = `📅 **नर्सरी (Pre-School) एडमिशन शेड्यूल — सत्र ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n`;
+        reply += `• **आयु पात्रता:** 31 मार्च 2027 को 3+ वर्ष (जन्म तिथि **01/04/2023 से 31/03/2024** के बीच)\n`;
+        reply += `• **फॉर्म उपलब्धता व जमा स्थान:** प्राइमरी स्कूल बिल्डिंग, सभी कार्यदिवसों में **प्रातः 9:00 से 11:00 बजे तक** (ऑनलाइन: **www.smsschool.net** या पोर्टल से PDF डाउनलोड करें)\n`;
+        reply += `• **EWS सीटें:** सरकारी मानदंडों (Government Norms) के अनुसार\n\n`;
+        reply += `**महत्वपूर्ण तिथियाँ:**\n`;
+        ADMISSION_SCHEDULE_2027_28.forEach((row) => {
+          reply += `• **${row.particulars}:** ${row.date}\n`;
+        });
+        reply += `\nक्या आप बच्चे की उम्र पात्रता जांचना चाहते हैं या आवश्यक दस्तावेजों की सूची देखना चाहते हैं?`;
+
+        return NextResponse.json({
+          reply,
+          sessionContext: currentCtx,
+          suggestedActions: ["उम्र पात्रता जांचें", "आवश्यक दस्तावेज", "एडमिशन इंक्वायरी दर्ज करें"],
+          executedTools,
+        });
+      }
+
+      let reply = `📅 **Pre-School (Nursery) Admission Schedule — Session ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n`;
+      reply += `• **Age Eligibility:** ${NURSERY_ADMISSION_NOTICE_2027_28.ageCriteria}\n`;
+      reply += `• **Form Collection & Submission:** ${NURSERY_ADMISSION_NOTICE_2027_28.submissionLocation}, ${NURSERY_ADMISSION_NOTICE_2027_28.timings} (Downloadable at **www.smsschool.net**)\n`;
+      reply += `• **EWS Seats:** ${NURSERY_ADMISSION_NOTICE_2027_28.ewsNote}\n\n`;
+      reply += `**General Category Important Dates:**\n`;
+      ADMISSION_SCHEDULE_2027_28.forEach((row) => {
+        reply += `• **${row.particulars}:** ${row.date}\n`;
+      });
+      reply += `\nWould you like to check your child's age eligibility or view the required documents checklist?`;
+
+      return NextResponse.json({
+        reply,
+        sessionContext: currentCtx,
+        suggestedActions: ["Check Age Eligibility", "Required Documents", "Register Admission Inquiry"],
         executedTools,
       });
     }
@@ -1277,8 +1396,8 @@ export async function POST(req: Request) {
       }
       return NextResponse.json({
         reply: isHindi
-          ? "अपनी एप्लीकेशन का स्टेटस जानने के लिए कृपया अपना **रेफरेंस नंबर** बताएं (जैसे `SMS-ADM-2026-XXXX`)।"
-          : "To check your application status, please provide your **Reference Number** (e.g. `SMS-ADM-2026-XXXX`).",
+          ? "अपनी एप्लीकेशन का स्टेटस जानने के लिए कृपया अपना **रेफरेंस नंबर** बताएं (जैसे `SMS-ADM-2027-XXXX`)।"
+          : "To check your application status, please provide your **Reference Number** (e.g. `SMS-ADM-2027-XXXX`).",
         sessionContext: currentCtx,
         suggestedActions: isHindi ? ["एडमिशन जानकारी"] : ["Back to Admissions"],
         executedTools,

@@ -50,7 +50,7 @@ export default function AboutPage() {
               <div className="p-8 bg-surface-container border-l-4 border-secondary">
                 <h4 className="font-headline-sm text-primary mb-4">Discipline Motto</h4>
                 <p className="font-body-md text-on-surface-variant italic">
-                  "Discipline is the Ladder of success." We inspire discipline as a habit, not a burden, led by our **Head Boy** and **Head Girl**.
+                  &quot;Discipline is the Ladder of success.&quot; We inspire discipline as a habit, not a burden, led by our **Head Boy** and **Head Girl**.
                 </p>
               </div>
               <div className="p-8 bg-surface-container border-l-4 border-secondary">
@@ -103,28 +103,28 @@ export default function AboutPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-16">
             {/* Principal */}
             <div className="flex flex-col gap-8">
-              <div className="aspect-[16/9] overflow-hidden bg-surface-dim">
-                <img alt="Principal Portrait" className="w-full h-full object-cover grayscale" src="https://lh3.googleusercontent.com/aida-public/AB6AXuBIBLhhJh1nIwm1lkszFZLnM76pbL96El4OlY9cbBj0AlHFHAwi5eNzShaHbys3P25TZoncVatcapXcPd5eU_VkPE3orNi7Ixuh1_4kLF_mehZtC_3IxbaLUGaL0BBo9q4rXKg66GSc8cTLI6Y4XJ-BixiuzHtNXWAn5dlmB_T5B4peKc_udxdiefopkVYopGVLMPu5aLxEuQ0ukab989ZQxB1KSSFQlu23nzWOJNDEPLW6jFavEoAyZLv8DqWqp8HUA6PRWQdQ7Lye"/>
+              <div className="aspect-[4/3] overflow-hidden bg-surface-dim border border-outline-variant/30">
+                <img alt="Principal Portrait" className="w-full h-full object-cover object-top" src="/images/principal.jpg"/>
               </div>
               <div>
-                <h3 className="font-headline-md text-primary mb-4">From the Principal's Desk</h3>
+                <h3 className="font-headline-md text-primary mb-4">From the Principal&apos;s Desk</h3>
                 <blockquote className="font-body-lg text-on-surface-variant italic leading-relaxed mb-6">
-                  "I behold with immense pleasure and satisfaction on the progress of Sarvada Modern Secondary School, which has made in 54 years of span since its inception."
+                  &quot;I behold with immense pleasure and satisfaction on the progress of Sarvada Modern Secondary School, which has made in 54 years of span since its inception.&quot;
                 </blockquote>
-                <p className="font-label-caps text-secondary font-bold tracking-widest">Sh. Rakesh Kapoor</p>
+                <p className="font-label-caps text-secondary font-bold tracking-widest">Sh. Rakesh Kapoor · Principal</p>
               </div>
             </div>
-            {/* Manager */}
+            {/* Founder */}
             <div className="flex flex-col gap-8">
-              <div className="aspect-[16/9] overflow-hidden bg-surface-dim">
-                <img alt="Manager Portrait" className="w-full h-full object-cover grayscale" src="https://lh3.googleusercontent.com/aida-public/AB6AXuAMvlwk3KCvb4u6vWbjtuRVrXu7mEyM9OA0CWsryfhulcLhgdpZqBI8rmvW78FjczWFwQgSoWy72KQtW5BkgS58XAEajVmR1JurRdZQVr9SV73cg6fkO47ZcYUQYGW4cEUyBVHlQW5rO_bOEeGqSsZ7a2R0-_9lFVFunAj1komrmdkHiWENdOpT4q6Q8jM8w5sOlCnSKQPoyPMPJGgnfJ7WPF5M6zPVvkuvRqOiRMRrFg88ch02ZYiCSz-hrPXXBH46ZyGBC88GRiFN"/>
+              <div className="aspect-[4/3] overflow-hidden bg-surface-dim border border-outline-variant/30">
+                <img alt="Founder Portrait" className="w-full h-full object-cover object-top" src="/images/founder.jpg"/>
               </div>
               <div>
-                <h3 className="font-headline-md text-primary mb-4">From the Manager's Desk</h3>
+                <h3 className="font-headline-md text-primary mb-4">From the Founder&apos;s Desk</h3>
                 <blockquote className="font-body-lg text-on-surface-variant italic leading-relaxed mb-6">
-                  "I extend my soulful greeting to one and all. Welcome to another exciting academic year at Sarvada Modern Secondary School, which has been continuously marked by excellence."
+                  &quot;I extend my soulful greeting to one and all. Welcome to another exciting academic year at Sarvada Modern Secondary School, which has been continuously marked by excellence.&quot;
                 </blockquote>
-                <p className="font-label-caps text-secondary font-bold tracking-widest">Mr. Lalit Paliwal</p>
+                <p className="font-label-caps text-secondary font-bold tracking-widest">Mr. Lalit Paliwal · Founder</p>
               </div>
             </div>
           </div>

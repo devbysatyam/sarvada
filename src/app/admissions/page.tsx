@@ -1,23 +1,34 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicAdmissionSettings } from "@/lib/public-firestore";
 import AdmissionChatbot from "@/components/AdmissionChatbot";
 import AntiSpamCaptcha from "@/components/AntiSpamCaptcha";
-import { REQUIRED_DOCUMENTS, DOE_AGE_CRITERIA } from "@/lib/admission-knowledge";
+import {
+  REQUIRED_DOCUMENTS,
+  AGE_ELIGIBILITY_CHART_2027_28,
+  evaluateAgeEligibility,
+  RESIDENCE_PROOF_OPTIONS,
+  POINTS_CRITERIA,
+  NURSERY_ADMISSION_NOTICE_2027_28,
+  ADMISSION_SCHEDULE_2027_28,
+} from "@/lib/admission-knowledge";
 import { validateIndianPhone, validatePersonName, validateMessage } from "@/lib/validation";
 
 export default function AdmissionsPage() {
   const [admissionSettings, setAdmissionSettings] = useState({
-    session: "2026-27",
-    ageCriteria: "3+ as on 31.03.2026",
-    deadline: "27th Dec 2025",
+    session: "2027-28",
+    ageCriteria: "3+ as on 31.03.2027 (Born 01/04/2023 – 31/03/2024)",
+    deadline: "28th Dec 2026 (11:00 AM)",
     isActive: true,
   });
 
   const [activeTab, setActiveTab] = useState<"ai_counselor" | "manual_form">("ai_counselor");
   const [documentCategory, setDocumentCategory] = useState<"nursery_to_1st" | "class_2nd_to_9th">("nursery_to_1st");
+  const [checkerDob, setCheckerDob] = useState("");
+  const [checkerGrade, setCheckerGrade] = useState("");
+
+  const ageCheckResult = checkerDob ? evaluateAgeEligibility(checkerDob, checkerGrade, 2027) : null;
 
   const [formData, setFormData] = useState({
     studentName: "",
@@ -57,12 +68,12 @@ export default function AdmissionsPage() {
   const phoneCheck = formData.phone.trim() ? validateIndianPhone(formData.phone) : null;
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(doc(db, "settings", "admissions"), (snapshot) => {
-      if (snapshot.exists()) {
-        setAdmissionSettings(snapshot.data() as any);
-      }
+    return subscribePublicAdmissionSettings((data) => {
+      setAdmissionSettings((prev) => ({
+        ...prev,
+        ...data,
+      }));
     });
-    return () => unsubscribe();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -158,48 +169,125 @@ export default function AdmissionsPage() {
       <section className="py-section-padding px-margin-mobile md:px-margin-desktop bg-background">
         <div className="max-w-container-max mx-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter items-start">
           <div className="lg:col-span-7 space-y-12">
-            {/* Age Criteria Banner as per DOE */}
-            <div className="bg-surface-container-low p-8 border border-surface-variant/40 shadow-sm">
-              <h2 className="font-headline-md text-primary mb-6 border-l-4 border-secondary pl-5 uppercase tracking-widest flex items-center justify-between">
-                <span>DOE Delhi Age Criteria</span>
+            {/* Age Criteria Banner & Interactive Class Suggester (2027-28) */}
+            <div id="age-eligibility" className="bg-surface-container-low p-8 border border-surface-variant/40 shadow-sm scroll-mt-28">
+              <h2 className="font-headline-md text-primary mb-6 border-l-4 border-secondary pl-5 uppercase tracking-widest flex items-center justify-between flex-wrap gap-2">
+                <span>Age Eligibility &amp; Class Chart (2027-28)</span>
                 <span className="text-xs bg-primary text-on-primary px-3 py-1 font-label-caps normal-case">
-                  Cut-off: 31st March
+                  Cut-off: 31st March 2027
                 </span>
               </h2>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6">
-                {[
-                  { grade: "Nursery", req: "3+ Years", sub: "Under 4 yrs" },
-                  { grade: "LKG", req: "4+ Years", sub: "Under 5 yrs" },
-                  { grade: "UKG", req: "5+ Years", sub: "Under 6 yrs" },
-                  { grade: "Class 1st", req: "6+ Years", sub: "Under 7 yrs" },
-                ].map((item) => (
-                  <div
-                    key={item.grade}
-                    className="p-4 bg-surface-container-lowest border-t-4 border-primary text-center shadow-xs"
-                  >
-                    <span className="font-label-caps text-[11px] text-on-surface-variant uppercase tracking-wider block">
-                      {item.grade}
-                    </span>
-                    <p className="font-headline-sm text-primary text-xl font-bold mt-1">{item.req}</p>
-                    <span className="text-[10px] text-secondary font-medium">{item.sub}</span>
+              {/* Instant DOB -> Class Eligibility & Suggested Class Calculator */}
+              <div className="mb-6 p-5 bg-surface-container-lowest border border-primary/20 shadow-xs space-y-4">
+                <p className="font-label-caps text-[11px] uppercase tracking-widest text-secondary font-bold">
+                  Instant Age &amp; Class Eligibility Checker (Session {admissionSettings.session})
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[10px] font-label-caps uppercase tracking-wider text-on-surface-variant mb-1">
+                      Child&apos;s Date of Birth
+                    </label>
+                    <input
+                      type="date"
+                      value={checkerDob}
+                      onChange={(e) => setCheckerDob(e.target.value)}
+                      className="w-full px-3 py-2 bg-surface-container border border-surface-variant focus:border-primary outline-none text-sm"
+                    />
                   </div>
-                ))}
+                  <div>
+                    <label className="block text-[10px] font-label-caps uppercase tracking-wider text-on-surface-variant mb-1">
+                      Target Class (Optional — or Auto-Suggest)
+                    </label>
+                    <select
+                      value={checkerGrade}
+                      onChange={(e) => setCheckerGrade(e.target.value)}
+                      className="w-full px-3 py-2 bg-surface-container border border-surface-variant focus:border-primary outline-none text-sm"
+                    >
+                      <option value="">Auto-Suggest Best Class by Age</option>
+                      {AGE_ELIGIBILITY_CHART_2027_28.map((row) => (
+                        <option key={row.key} value={row.grade}>
+                          {row.grade} ({row.minAgeYears}+ yrs · {row.birthYearBand})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                {ageCheckResult && (
+                  <div
+                    className={`p-4 border text-xs space-y-1.5 ${
+                      ageCheckResult.eligible
+                        ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                        : "bg-amber-50 border-amber-200 text-amber-950"
+                    }`}
+                  >
+                    <p className="font-bold">
+                      Age as on 31st March 2027: {ageCheckResult.calculatedAge.formatted}
+                    </p>
+                    <p>{ageCheckResult.message}</p>
+                    {ageCheckResult.suggestedClass && (
+                      <p className="font-bold text-primary">
+                        Suggested Class: {ageCheckResult.suggestedClass} ({ageCheckResult.suggestedBirthYearBand} · Born {ageCheckResult.suggestedDobWindow})
+                      </p>
+                    )}
+                    {ageCheckResult.checkAndBalanceNote && (
+                      <p className="text-[11px] opacity-85">{ageCheckResult.checkAndBalanceNote}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Complete 14-Level 2027-28 Age Matrix (P/W to 10th) */}
+              <div className="overflow-x-auto mb-6 border border-surface-variant/60 bg-surface-container-lowest">
+                <table className="w-full text-left border-collapse text-xs sm:text-sm">
+                  <thead>
+                    <tr className="bg-surface-container border-b border-surface-variant">
+                      <th className="py-2.5 px-4 font-label-caps uppercase tracking-widest">Age</th>
+                      <th className="py-2.5 px-4 font-label-caps uppercase tracking-widest">Birth Year Band</th>
+                      <th className="py-2.5 px-4 font-label-caps uppercase tracking-widest">Eligible DOB Range</th>
+                      <th className="py-2.5 px-4 font-label-caps uppercase tracking-widest text-right">Class</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-surface-variant/30 text-primary">
+                    {AGE_ELIGIBILITY_CHART_2027_28.map((row) => (
+                      <tr key={row.key} className="hover:bg-surface-container-low transition-colors">
+                        <td className="py-2 px-4 font-bold">{row.minAgeYears}+</td>
+                        <td className="py-2 px-4 font-medium">{row.birthYearBand}</td>
+                        <td className="py-2 px-4 text-on-surface-variant text-xs">{row.dobWindow}</td>
+                        <td className="py-2 px-4 text-right font-bold">{row.shortLabel} ({row.grade})</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="p-4 bg-surface-container-lowest border-l-4 border-primary">
                   <span className="font-label-caps text-xs text-on-surface-variant uppercase tracking-widest block mb-1">
-                    Active Session
+                    Active Session &amp; Nursery DOB Band
                   </span>
                   <p className="font-headline-sm text-primary">{admissionSettings.session}</p>
+                  <p className="text-xs text-on-surface-variant mt-1">
+                    {admissionSettings.ageCriteria}
+                  </p>
                 </div>
                 <div className="p-4 bg-surface-container-lowest border-l-4 border-secondary">
                   <span className="font-label-caps text-xs text-on-surface-variant uppercase tracking-widest block mb-1">
-                    Last Date / Deadline
+                    Last Date / Form Window
                   </span>
                   <p className="font-headline-sm text-primary">{admissionSettings.deadline}</p>
+                  <p className="text-xs text-on-surface-variant mt-1">
+                    {NURSERY_ADMISSION_NOTICE_2027_28.formWindow} · {NURSERY_ADMISSION_NOTICE_2027_28.timings} ({NURSERY_ADMISSION_NOTICE_2027_28.submissionLocation})
+                  </p>
                 </div>
+              </div>
+              <div className="mt-4 p-3 bg-emerald-50/70 border border-emerald-200 text-emerald-950 text-xs flex items-center justify-between flex-wrap gap-2">
+                <span>
+                  <strong>Notice Highlight:</strong> {NURSERY_ADMISSION_NOTICE_2027_28.ewsNote}
+                </span>
+                <span className="text-[11px] font-medium text-emerald-800">
+                  Originals + Self-Attested Photocopies required at verification
+                </span>
               </div>
             </div>
 
@@ -247,9 +335,23 @@ export default function AdmissionsPage() {
                       </li>
                     ))}
                   </ol>
-                  <div className="mt-4 p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-sm">
-                    <strong>Note:</strong> PAN Number is mandatory for LKG, UKG, and Class 1st. Sibling fee slip is
-                    only required if a real brother/sister is currently studying in Sarvada Modern School.
+                  <div className="mt-4 p-4 bg-surface-container-low border border-surface-variant/60 text-xs space-y-2">
+                    <p className="font-bold text-primary uppercase tracking-wider text-[11px]">
+                      Accepted Proof of Residence (Any One — Self-Attested Copy):
+                    </p>
+                    <ul className="list-disc pl-5 space-y-1 text-on-surface-variant">
+                      {RESIDENCE_PROOF_OPTIONS.map((opt, idx) => (
+                        <li key={idx}>{opt}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="mt-4 p-3 bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-sm space-y-1">
+                    <p>
+                      <strong>Important:</strong> {NURSERY_ADMISSION_NOTICE_2027_28.verificationNote}
+                    </p>
+                    <p>
+                      <strong>Note:</strong> PAN Number applies for LKG, UKG, and Class 1st. First Born Child claims require declaration on stamp paper, and Sibling claims require a 2026-27 school fee bill copy.
+                    </p>
                   </div>
                 </div>
               ) : (
@@ -273,11 +375,11 @@ export default function AdmissionsPage() {
               )}
             </div>
 
-            {/* 100-Point Pre-School Criteria */}
+            {/* 100-Point Pre-School Criteria (2027-28) */}
             <div className="bg-surface-container-lowest p-8 border border-surface-variant/40 shadow-sm">
               <h3 className="font-headline-sm text-primary mb-6 uppercase tracking-widest flex items-center gap-2">
                 <span className="material-symbols-outlined text-secondary">military_tech</span>
-                Point Criteria for Pre-School (100 Points Scale)
+                Admission Criteria ({NURSERY_ADMISSION_NOTICE_2027_28.session} · 100 Points Scale)
               </h3>
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
@@ -287,16 +389,13 @@ export default function AdmissionsPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-surface-variant/30 text-primary">
-                  {[
-                    { c: "Distance (0-3 KM)", p: 60 },
-                    { c: "Sibling in School", p: 20 },
-                    { c: "Alumni Parent", p: 10 },
-                    { c: "Single Parent", p: 5 },
-                    { c: "First Child Born", p: 5 },
-                  ].map((row, i) => (
+                  {POINTS_CRITERIA.map((row, i) => (
                     <tr key={i} className="hover:bg-surface-container-low transition-colors">
-                      <td className="py-3.5 px-5 font-bold uppercase tracking-wider text-xs">{row.c}</td>
-                      <td className="py-3.5 px-5 text-right font-headline-sm text-base">{row.p}</td>
+                      <td className="py-3.5 px-5">
+                        <span className="font-bold uppercase tracking-wider text-xs block">{row.criterion}</span>
+                        <span className="text-[11px] text-on-surface-variant">{row.desc}</span>
+                      </td>
+                      <td className="py-3.5 px-5 text-right font-headline-sm text-base">{row.points}</td>
                     </tr>
                   ))}
                   <tr className="bg-primary text-on-primary">
@@ -307,6 +406,36 @@ export default function AdmissionsPage() {
               </table>
             </div>
 
+            {/* Official Admission Schedule (General Category 2027-28) */}
+            <div className="bg-surface-container-lowest p-8 border border-surface-variant/40 shadow-sm">
+              <h3 className="font-headline-sm text-primary mb-2 uppercase tracking-widest flex items-center gap-2">
+                <span className="material-symbols-outlined text-secondary">event_note</span>
+                Pre-School (Nursery) Admission Schedule ({NURSERY_ADMISSION_NOTICE_2027_28.session})
+              </h3>
+              <p className="text-xs text-on-surface-variant mb-6">
+                General Category important dates · Form collection &amp; submission at Primary School Building on all working days between 9:00 A.M. and 11:00 A.M.
+              </p>
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="bg-surface-container border-b border-surface-variant">
+                    <th className="py-3 px-5 font-label-caps text-xs uppercase tracking-widest">Particulars</th>
+                    <th className="py-3 px-5 font-label-caps text-xs uppercase tracking-widest text-right">Time Schedule</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-surface-variant/30 text-primary">
+                  {ADMISSION_SCHEDULE_2027_28.map((item, idx) => (
+                    <tr key={idx} className="hover:bg-surface-container-low transition-colors">
+                      <td className="py-3.5 px-5 text-xs sm:text-sm font-medium">{item.particulars}</td>
+                      <td className="py-3.5 px-5 text-right font-bold text-xs sm:text-sm whitespace-nowrap">{item.date}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="text-[11px] text-on-surface-variant mt-4">
+                <strong>Note:</strong> Registration form can also be downloaded on www.smsschool.net or directly below ({NURSERY_ADMISSION_NOTICE_2027_28.ewsNote}).
+              </p>
+            </div>
+
             {/* Offline Form Download Options */}
             <div className="p-6 bg-surface-container flex flex-col sm:flex-row items-center justify-between gap-4 border border-surface-variant/40">
               <div>
@@ -314,7 +443,7 @@ export default function AdmissionsPage() {
                   Official Registration Form & SLFRC
                 </h4>
                 <p className="text-xs text-on-surface-variant">
-                  Download the 2-page hardcopy registration form to fill and submit at the school office.
+                  Download the hardcopy registration form and submit with self-attested documents at the Primary School Building (9:00 AM – 11:00 AM).
                 </p>
               </div>
               <div className="flex items-center gap-3 shrink-0">
@@ -466,14 +595,16 @@ export default function AdmissionsPage() {
                         onChange={(e) => setFormData({ ...formData, grade: e.target.value })}
                         className="w-full px-3 py-2.5 bg-surface-container-lowest border border-surface-variant focus:border-primary outline-none font-body-sm text-sm"
                       >
-                        <option>Nursery (Age 3+)</option>
-                        <option>LKG (Age 4+)</option>
-                        <option>UKG (Age 5+)</option>
-                        <option>Class 1st (Age 6+)</option>
-                        <option>Class 2nd</option>
-                        <option>Class 3rd to 5th</option>
-                        <option>Class 6th to 8th</option>
-                        <option>Class 9th</option>
+                        <option>Play Way / P/W (Age 2+ · 2024-25)</option>
+                        <option>Nursery (Age 3+ · 2023-24)</option>
+                        <option>LKG (Age 4+ · 2022-23)</option>
+                        <option>UKG (Age 5+ · 2021-22)</option>
+                        <option>Class 1st (Age 6+ · 2020-21)</option>
+                        <option>Class 2nd (Age 7+ · 2019-20)</option>
+                        <option>Class 3rd to 5th (Age 8+–10+)</option>
+                        <option>Class 6th to 8th (Age 11+–13+)</option>
+                        <option>Class 9th (Age 14+ · 2012-13)</option>
+                        <option>Class 10th (Age 15+ · 2011-12)</option>
                       </select>
                     </div>
                     <div className="space-y-1">

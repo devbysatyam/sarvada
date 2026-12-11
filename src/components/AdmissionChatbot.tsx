@@ -35,8 +35,8 @@ const QUICK_STARTERS = [
   {
     icon: "verified_user",
     title: "Age Eligibility",
-    subtitle: "DOE Delhi Cut-off (31st March)",
-    query: "Check age eligibility for admission (DOE Guidelines)",
+    subtitle: "DOE Delhi Cut-off (31st March 2027)",
+    query: "Check age eligibility for admission (DOE Guidelines 2027-28)",
   },
   {
     icon: "description",
@@ -47,7 +47,7 @@ const QUICK_STARTERS = [
   {
     icon: "calculate",
     title: "100-Point Criteria",
-    subtitle: "Distance, sibling & alumni points",
+    subtitle: "Distance, sibling & first born points",
     query: "Calculate 100-point pre-school criteria score",
   },
   {
@@ -359,7 +359,7 @@ export default function AdmissionChatbot({
       role: "assistant",
       content:
         `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School**.\n\n` +
-        `I am your **AI Admission Counselor** for Session ${SCHOOL_INFO.currentAcademicSession} & ${SCHOOL_INFO.upcomingAcademicSession}.\n\n` +
+        `I am your **AI Admission Counselor** for Session ${SCHOOL_INFO.currentAcademicSession}.\n\n` +
         `How can I assist you with your child's schooling today? Feel free to write in **English, Hindi, Hinglish, or your preferred language** — I will automatically reply in your language!`,
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
     },
@@ -528,7 +528,7 @@ export default function AdmissionChatbot({
         role: "assistant",
         content:
           `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School**.\n\n` +
-          `I am your **AI Admission Counselor** for Session ${SCHOOL_INFO.currentAcademicSession} & ${SCHOOL_INFO.upcomingAcademicSession}.\n\n` +
+          `I am your **AI Admission Counselor** for Session ${SCHOOL_INFO.currentAcademicSession}.\n\n` +
           `How can I assist you with your child's schooling today? Feel free to write in **English, Hindi, Hinglish, or your preferred language** — I will automatically reply in your language!`,
         timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       },
@@ -640,7 +640,7 @@ export default function AdmissionChatbot({
             <div className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
               <span className="text-[10.5px] text-slate-400 font-normal truncate">
-                Session 2026-27 · {sessionContext.languageName || "Auto Language"}
+                Session {SCHOOL_INFO.currentAcademicSession} · {sessionContext.languageName || "Auto Language"}
               </span>
             </div>
           </div>
@@ -776,7 +776,7 @@ export default function AdmissionChatbot({
                         </span>
                       </div>
                       <span className="text-[10px] text-emerald-700 bg-emerald-100/70 px-2 py-0.5 rounded-full font-medium">
-                        Session 2026-27
+                        Session {SCHOOL_INFO.currentAcademicSession}
                       </span>
                     </div>
 

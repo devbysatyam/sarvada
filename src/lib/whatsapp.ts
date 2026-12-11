@@ -166,7 +166,7 @@ export function generateLeadMessage(
       return (
         `Namaste ${parent} ji! 🙏\n\n` +
         `This is a gentle reminder regarding the admission inquiry for *${student}* in *${grade}* at *Sarvada Modern Secondary School*.\n\n` +
-        `Limited seats are remaining for Academic Session 2026-27.\n\n` +
+        `Limited seats are remaining for Academic Session 2027-28.\n\n` +
         `We would love to welcome ${student} to our school family. Kindly confirm your campus visit this week to reserve the seat and complete document verification.\n\n` +
         `Admission Helpline: +91 99994 39422 (Mon-Sat, 8:00 AM - 2:30 PM)`
       );

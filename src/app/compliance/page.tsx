@@ -1,8 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { collection, onSnapshot, query, orderBy } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicCollection } from "@/lib/public-firestore";
+import { formatPublicDate, sortByTimestampDesc } from "@/lib/public-content";
 
 interface ComplianceDoc {
   id: string;
@@ -10,7 +10,7 @@ interface ComplianceDoc {
   link: string;
   category?: string;
   description?: string;
-  updatedAt: any;
+  updatedAt: unknown;
 }
 
 export default function CompliancePage() {
@@ -18,16 +18,13 @@ export default function CompliancePage() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const q = query(collection(db, "compliance"), orderBy("updatedAt", "desc"));
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const data = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as ComplianceDoc[];
-      setDocs(data);
-      setLoading(false);
+    return subscribePublicCollection<ComplianceDoc>({
+      collectionName: "compliance",
+      resourceKey: "compliance",
+      transform: (rows) => sortByTimestampDesc(rows, "updatedAt"),
+      onData: (data) => setDocs(data),
+      onSettled: () => setLoading(false),
     });
-    return () => unsubscribe();
   }, []);
 
   return (
@@ -94,7 +91,7 @@ export default function CompliancePage() {
                           <span className="font-label-caps text-[9px] text-secondary uppercase tracking-widest border border-secondary/20 px-2 py-0.5">{docItem.category}</span>
                         )}
                         <p className="font-body-sm text-on-surface-variant text-[10px] uppercase tracking-widest">
-                          Updated: {docItem.updatedAt?.toDate ? docItem.updatedAt.toDate().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : 'Recently'}
+                          Updated: {formatPublicDate(docItem.updatedAt)}
                         </p>
                       </div>
                       {docItem.description && (

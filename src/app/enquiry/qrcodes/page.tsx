@@ -65,7 +65,7 @@ export default function QRCodesPage() {
           <h1 className="text-xl font-bold" style={{ color: "#1a1c1c" }}>
             📋 Admission QR Codes — Print Sheet
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">Sarvada Modern School · Admissions 2026-27</p>
+          <p className="text-sm text-gray-500 mt-0.5">Sarvada Modern School · Admissions 2027-28</p>
         </div>
         <button
           onClick={handlePrint}
@@ -122,7 +122,7 @@ export default function QRCodesPage() {
         {/* Print header */}
         <div className="text-center mb-8 pt-4">
           <p className="text-xs font-bold uppercase tracking-[0.3em] text-gray-500 mb-1">
-            Sarvada Modern School — Admissions 2026-27
+            Sarvada Modern School — Admissions 2027-28
           </p>
           <p className="text-xs text-gray-400">
             A/18 Gali No. 1, Sukkar Bazar, Sadatpur, Karawal Nagar, New Delhi — 110090

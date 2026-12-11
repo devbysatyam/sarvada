@@ -1,16 +1,19 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import Link from "next/link";
+import { subscribePublicAdmissionSettings } from "@/lib/public-firestore";
+import {
+  AGE_ELIGIBILITY_CHART_2027_28,
+  POINTS_CRITERIA,
+} from "@/lib/admission-knowledge";
 
 export default function Home() {
   const [admissionSettings, setAdmissionSettings] = useState({
-    session: "2026-27",
-    ageCriteria: "3+ as on 31.03.2026",
-    deadline: "27th Dec 2025",
-    spotlightText: "Registration for Pre-School (Nursery) is now open. Forms are available for collection and submission at the Primary Building campus on all working days.",
+    session: "2027-28",
+    ageCriteria: "3+ as on 31.03.2027 (Born 01/04/2023 – 31/03/2024)",
+    deadline: "28th Dec 2026 (11:00 AM)",
+    spotlightText: "Pre-School (Nursery) Registration Open for Session 2027-28 (1st–28th Dec 2026, 9:00 AM–11:00 AM at Primary Building). Apply Now.",
     isActive: true
   });
   const [loading, setLoading] = useState(true);
@@ -31,13 +34,15 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const unsubscribe = onSnapshot(doc(db, "settings", "admissions"), (snapshot) => {
-      if (snapshot.exists()) {
-        setAdmissionSettings(snapshot.data() as any);
-      }
-      setLoading(false);
-    });
-    return () => unsubscribe();
+    return subscribePublicAdmissionSettings(
+      (data) => {
+        setAdmissionSettings((prev) => ({
+          ...prev,
+          ...data,
+        }));
+      },
+      () => setLoading(false)
+    );
   }, []);
 
   return (
@@ -63,7 +68,7 @@ export default function Home() {
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-6 opacity-0 animate-in fade-in fill-mode-forwards delay-700 duration-1000">
             <Link href="/admissions" className="px-12 py-5 bg-primary text-on-primary font-label-caps tracking-widest uppercase hover:bg-secondary transition-all w-full sm:w-auto">
-              Admissions 2026-27
+              Admissions {admissionSettings.session}
             </Link>
             <Link href="/about" className="px-12 py-5 border border-primary text-primary font-label-caps tracking-widest uppercase hover:bg-primary hover:text-on-primary transition-all w-full sm:w-auto">
               Our Heritage
@@ -131,6 +136,37 @@ export default function Home() {
                   <p className="font-headline-sm text-primary">{admissionSettings.deadline}</p>
                 </div>
               </div>
+              <div className="mb-8 bg-surface-container-lowest border border-outline-variant/30 p-5 shadow-xs">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <span className="font-label-caps text-[10px] text-secondary uppercase tracking-widest font-bold">
+                    Session {admissionSettings.session} Age &amp; Class Chart (As on 31.03.2027)
+                  </span>
+                  <Link
+                    href="/admissions#age-eligibility"
+                    className="font-label-caps text-[10px] text-primary underline hover:text-secondary uppercase tracking-wider font-bold"
+                  >
+                    DOB Eligibility Checker →
+                  </Link>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
+                  {AGE_ELIGIBILITY_CHART_2027_28.map((row) => (
+                    <div
+                      key={row.key}
+                      className="p-2.5 bg-surface-container border border-surface-variant/60 text-center"
+                    >
+                      <span className="block font-headline-sm text-primary text-sm leading-tight">
+                        {row.shortLabel}
+                      </span>
+                      <span className="block text-[11px] font-bold text-secondary">
+                        {row.minAgeYears}+ yrs
+                      </span>
+                      <span className="block text-[10px] text-on-surface-variant">
+                        {row.birthYearBand}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
               <div className="flex flex-wrap gap-6">
                 <a className="inline-flex items-center justify-center px-10 py-5 bg-primary text-white font-label-caps tracking-widest uppercase hover:bg-secondary transition-all" href="/admission-form.pdf" download="SARVADA_Admission_Form.pdf">
                   Download Form
@@ -144,17 +180,11 @@ export default function Home() {
               </div>
             </div>
             <div className="lg:col-span-5 bg-surface-container-lowest p-10 border border-outline-variant/30 shadow-xl mt-12 lg:mt-0">
-              <h3 className="font-headline-sm text-primary mb-8 border-b pb-4 uppercase tracking-widest">Point Criteria</h3>
+              <h3 className="font-headline-sm text-primary mb-8 border-b pb-4 uppercase tracking-widest">Point Criteria ({admissionSettings.session})</h3>
               <ul className="space-y-6 font-body-md text-on-surface-variant">
-                {[
-                  { label: "Distance", points: 60 },
-                  { label: "Sibling", points: 20 },
-                  { label: "Alumni", points: 10 },
-                  { label: "Single Parent", points: 5 },
-                  { label: "Staff Child", points: 5 }
-                ].map((item) => (
-                  <li key={item.label} className="flex justify-between items-center border-b border-surface-variant/30 pb-2">
-                    <span className="uppercase tracking-widest text-xs font-bold">{item.label}</span>
+                {POINTS_CRITERIA.map((item) => (
+                  <li key={item.criterion} className="flex justify-between items-center border-b border-surface-variant/30 pb-2">
+                    <span className="uppercase tracking-widest text-xs font-bold">{item.criterion}</span>
                     <span className="font-headline-sm text-primary">{item.points} Points</span>
                   </li>
                 ))}

@@ -30,7 +30,7 @@ export const metadata: Metadata = {
     "CBSE school North East Delhi",
     "school Sadatpur Delhi",
     "Sarvada Shiksha Samiti",
-    "nursery admission Delhi 2026-27",
+    "nursery admission Delhi 2027-28",
     "schools near Karawal Nagar",
     "secondary school Delhi 110090",
     "top school North East Delhi",

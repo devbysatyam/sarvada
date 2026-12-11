@@ -1,10 +1,10 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { doc, onSnapshot } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { subscribePublicAdmissionSettings } from "@/lib/public-firestore";
 import AntiSpamCaptcha from "@/components/AntiSpamCaptcha";
 import { validateIndianPhone, validatePersonName, validateMessage } from "@/lib/validation";
+import { AGE_ELIGIBILITY_CHART_2027_28 } from "@/lib/admission-knowledge";
 
 const WEBHOOK_URL = process.env.NEXT_PUBLIC_GOOGLE_WEBHOOK_URL || "";
 const PHONE = "+919999439422";
@@ -24,8 +24,8 @@ const FLOATERS = [
 ];
 
 export default function PrimaryEnquiryPage() {
-  const [session, setSession] = useState("2026-27");
-  const [deadline, setDeadline] = useState("27th Dec 2025");
+  const [session, setSession] = useState("2027-28");
+  const [deadline, setDeadline] = useState("28th Dec 2026 (by 11:00 AM)");
   const [status, setStatus] = useState<Status>("idle");
   const [isCaptchaVerified, setIsCaptchaVerified] = useState(false);
   const [refNumber, setRefNumber] = useState("");
@@ -65,14 +65,10 @@ export default function PrimaryEnquiryPage() {
   const formRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const unsub = onSnapshot(doc(db, "settings", "admissions"), snap => {
-      if (snap.exists()) {
-        const d = snap.data();
-        if (d.session)  setSession(d.session);
-        if (d.deadline) setDeadline(d.deadline);
-      }
+    return subscribePublicAdmissionSettings((d) => {
+      if (d.session)  setSession(d.session);
+      if (d.deadline) setDeadline(d.deadline);
     });
-    return () => unsub();
   }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -242,6 +238,20 @@ export default function PrimaryEnquiryPage() {
               <p className="text-sm leading-relaxed" style={{ color: "#64748b" }}>{item.desc}</p>
             </div>
           ))}
+        </div>
+        <div className="max-w-4xl mx-auto mt-10 mb-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-center">
+          <p className="text-xs font-bold uppercase tracking-widest text-blue-900 mb-3">
+            Session {session} Age Eligibility Matrix (As on 31st March 2027 · Classes 1st–5th)
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {AGE_ELIGIBILITY_CHART_2027_28.filter((r) => r.minAgeYears >= 6 && r.minAgeYears <= 10).map((row) => (
+              <div key={row.key} className="rounded-xl bg-white border border-blue-200 px-3 py-2">
+                <p className="font-bold text-sm text-blue-900">{row.grade}</p>
+                <p className="text-xs font-semibold text-orange-600">{row.minAgeYears}+ yrs</p>
+                <p className="text-[11px] text-slate-600">{row.birthYearBand}</p>
+              </div>
+            ))}
+          </div>
         </div>
       </section>
 

@@ -126,19 +126,19 @@ export default function AdmissionsAdmin() {
   const [activeTab, setActiveTab] = useState<"leads" | "logs" | "settings">("leads");
 
   const [settings, setSettings] = useState({
-    session: "2026-27",
-    ageCriteria: "3+ as on 31.03.2026",
-    deadline: "27th Dec 2025",
+    session: "2027-28",
+    ageCriteria: "3+ as on 31.03.2027 (Born 01/04/2023 – 31/03/2024)",
+    deadline: "28th Dec 2026 by 11:00 AM",
     spotlightText:
-      "Registration for Pre-School (Nursery) is now open. Forms are available for collection and submission at the Primary Building campus.",
+      "Registration for Pre-School (Nursery) 2027-28 is open from 1st–28th Dec 2026 (9:00 AM – 11:00 AM at Primary Building).",
     isActive: true,
     classesOffered: "Nursery, LKG, UKG, Grade 1 to Grade 12",
     feeStructure: "",
     contactNumber: "+91 99994 39422",
     documentsRequired:
-      "Nursery to 1st: Birth Certificate, Student Aadhar, Parents Aadhar, 2 Photos, SC/OBC cert, PAN (LKG/UKG/1st), Sibling Fee slip.\nClass 2nd to 9th: Student Aadhar, Previous Marksheet, Transfer Certificate (T.C.), Student PAN, Student APAAR ID, Parents Aadhar, 2 Photos, SC/OBC cert.",
+      "Nursery to 1st (Self-Attested Copies + Originals): Municipal Birth Certificate (Born 01/04/2023–31/03/2024 for Nursery), Proof of Residence (Ration/Smart Card, Domicile, Voter ID, Electricity/MTNL/Water Bill/Passport, or Parent Aadhar), Student/Parent Aadhar + 2 Photos, Sibling 2026-27 Fee Bill, Alumni Docs, Single Parent Legal Doc, First Born Stamp Paper Declaration, SC/ST/OBC Cert, PAN (LKG/UKG/1st).\nClass 2nd to 9th: Student Aadhar, Previous Marksheet, Transfer Certificate (T.C.), Student PAN, Student APAAR ID, Parents Aadhar, 2 Photos, SC/ST/OBC Cert.",
     admissionProcess:
-      "1. Verify age as per DOE Delhi guidelines (Nur 3+, LKG 4+, UKG 5+, 1st 6+)\n2. Submit registration details online or collect hardcopy form\n3. Verification of documents\n4. Interaction with student and parents\n5. Final enrollment and fee deposit",
+      "1. Verify age (Nursery 3+ as on 31/03/2027, born 01/04/2023 to 31/03/2024)\n2. Collect/Download form (Primary School Building 9:00–11:00 AM, 01/12/2026–28/12/2026 or online)\n3. Submit form with self-attested copies by 28/12/2026 (11:00 AM)\n4. Merit Lists: 1st List 20/01/2027, 2nd List 05/02/2027, Subsequent 22/02/2027\n5. Document verification & Closure 12/03/2027 (EWS Seats as per Govt Norms)",
   });
 
   const [leads, setLeads] = useState<AdmissionLead[]>([]);
@@ -2505,7 +2505,7 @@ export default function AdmissionsAdmin() {
                     value={settings.session}
                     onChange={(e) => setSettings({ ...settings, session: e.target.value })}
                     className="w-full px-4 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all rounded-lg"
-                    placeholder="e.g., 2026-27 or 2027-28"
+                    placeholder="e.g., 2027-28"
                   />
                 </div>
                 <div className="space-y-2">
@@ -2531,7 +2531,7 @@ export default function AdmissionsAdmin() {
                     value={settings.deadline}
                     onChange={(e) => setSettings({ ...settings, deadline: e.target.value })}
                     className="w-full px-4 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all rounded-lg"
-                    placeholder="e.g., 27th Dec 2025"
+                    placeholder="e.g., 28th Dec 2026 by 11:00 AM"
                   />
                 </div>
                 <div className="space-y-2">

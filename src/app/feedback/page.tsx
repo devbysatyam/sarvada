@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { collection, addDoc, serverTimestamp } from "firebase/firestore";
-import { signInAnonymously } from "firebase/auth";
-import { db, auth } from "@/lib/firebase";
+import { ensurePublicAuth, publicDb } from "@/lib/firebase";
 import Link from "next/link";
 
 const translations = {
@@ -204,16 +203,14 @@ export default function ParentFeedback() {
 
     setLoading(true);
     try {
-      // Try to authenticate anonymously first. If it's disabled, we catch the error and attempt direct write (which succeeds if Firestore rules permit public writes).
+      // Authenticate the isolated publicReader session anonymously so feedback submission never alters Admin auth.
       try {
-        if (!auth.currentUser) {
-          await signInAnonymously(auth);
-        }
+        await ensurePublicAuth();
       } catch (authErr) {
-        console.warn("Anonymous auth is disabled, attempting direct write to Firestore:", authErr);
+        console.warn("Anonymous auth note, attempting direct write to Firestore:", authErr);
       }
 
-      await addDoc(collection(db, "feedbacks"), {
+      await addDoc(collection(publicDb, "feedbacks"), {
         parentName: parentName.trim(),
         studentName: studentName.trim(),
         studentClass,
