@@ -339,17 +339,32 @@ export function extractDobFromText(text: string): string | undefined {
 }
 
 /**
+ * Detects date-shaped tokens (e.g. "12-12-1212", "31/02/2023", "99-99-22") that fail
+ * calendar/range validation so the agent can report a clear invalid-DOB message
+ * instead of silently ignoring the input or falling back to a default greeting.
+ */
+export function detectInvalidDateAttempt(text: string): string | null {
+  if (!text) return null;
+  const dateLike = text.match(/\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b/);
+  if (!dateLike) return null;
+  if (extractDobFromText(dateLike[0])) return null;
+  return dateLike[0];
+}
+
+/**
  * Returns formatted 2027-28 Age & Birth-Year Criteria text for a specific class or full chart.
  */
 export function formatAgeCriteriaOverview(
   gradeInput: string = "",
-  isHindi: boolean = false
+  langMode: boolean | "en" | "hi" | "hinglish" = false
 ): string {
+  const mode =
+    typeof langMode === "boolean" ? (langMode ? "hi" : "en") : langMode;
   const key = normalizeGradeKey(gradeInput);
   const specific = key ? DOE_AGE_CRITERIA[key] : undefined;
 
   if (specific) {
-    if (isHindi) {
+    if (mode === "hi") {
       return (
         `📅 **${specific.grade} — आयु मानदंड (सत्र 2027-28 · 31 मार्च 2027 तक):**\n\n` +
         `• **न्यूनतम आयु:** ${specific.minAgeYears}+ वर्ष (31 मार्च 2027 को)\n` +
@@ -357,6 +372,17 @@ export function formatAgeCriteriaOverview(
         `• **अनुमत जन्मतिथि सीमा:** **${specific.dobWindow}**\n` +
         (specific.notes ? `• **विशेष नियम:** ${specific.notes}\n` : "") +
         `\nयदि आप बच्चे की सटीक आयु और सही कक्षा की जांच करना चाहते हैं, तो कृपया बच्चे की **जन्मतिथि (DD-MM-YY या DD-MM-YYYY, जैसे 15-05-22)** लिखें — या आप दस्तावेज सूची भी देख सकते हैं।`
+      );
+    }
+
+    if (mode === "hinglish") {
+      return (
+        `📅 **${specific.grade} — Age Criteria (Session 2027-28 · 31 March 2027 tak):**\n\n` +
+        `• **Minimum Age:** ${specific.minAgeYears}+ years (31/03/2027 ko)\n` +
+        `• **Birth Year Band:** ${specific.birthYearBand}\n` +
+        `• **Eligible DOB Window:** **${specific.dobWindow}**\n` +
+        (specific.notes ? `• **Note:** ${specific.notes}\n` : "") +
+        `\nAgar aap bacche ki exact umr aur sahi class check karna chahte hain, toh kripya unki **Date of Birth** (\`15-05-22\` ya \`15-05-2022\`) bhejein!`
       );
     }
 
@@ -370,7 +396,7 @@ export function formatAgeCriteriaOverview(
     );
   }
 
-  if (isHindi) {
+  if (mode === "hi") {
     const lines = AGE_ELIGIBILITY_CHART_2027_28.map(
       (r) => `• **${r.grade}:** ${r.minAgeYears}+ वर्ष (${r.dobWindow})`
     ).join("\n");
@@ -378,6 +404,19 @@ export function formatAgeCriteriaOverview(
       `📅 **सर्वदा मॉडर्न सेकेंडरी स्कूल — आयु मानदंड चार्ट (सत्र 2027-28 · 31 मार्च 2027 तक):**\n\n` +
       `${lines}\n\n` +
       `सटीक पात्रता और सुझाई गई कक्षा जानने के लिए बच्चे की **जन्मतिथि (जैसे \`15-05-22\` या \`15-05-2022\`)** भेजें, या अपनी इच्छित **कक्षा** बताएं!`
+    );
+  }
+
+  if (mode === "hinglish") {
+    const lines = AGE_ELIGIBILITY_CHART_2027_28.map(
+      (r) => `| **${r.shortLabel || r.grade}** | ${r.minAgeYears}+ yrs | ${r.birthYearBand} | ${r.dobWindow} |`
+    ).join("\n");
+    return (
+      `📅 **Sarvada Modern Secondary School — 2027-28 Age Criteria (31st March 2027 tak):**\n\n` +
+      `| Class | Min Age | Birth Year | Eligible DOB Window |\n` +
+      `| :--- | :--- | :--- | :--- |\n` +
+      `${lines}\n\n` +
+      `Bacche ki exact umr aur sahi suggested class check karne ke liye unki **Date of Birth** (\`15-05-22\` ya \`15-05-2022\`) bhejein!`
     );
   }
 
@@ -749,6 +788,7 @@ export const SCHOOL_INFO = {
   address: "A/18 Gali No. 1, Sukkar Bazar, Sadatpur Extn., Karawal Nagar Road, New Delhi — 110094",
   phone: "+91 99994 39422",
   phoneDisplay: "+91 99994 39422",
+  schoolTimings: "7:30 AM – 1:30 PM (Monday to Saturday)",
   officeHours: "Monday to Saturday, 8:00 AM – 2:30 PM (Nursery form window: 9:00 AM – 11:00 AM)",
   email: "sarvada@ymail.com",
   officialWebsite: "www.smsschool.net",

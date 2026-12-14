@@ -15,6 +15,7 @@ import {
   ADMISSION_SCHEDULE_2027_28,
   NURSERY_ADMISSION_NOTICE_2027_28,
   AGE_ELIGIBILITY_CHART_2027_28,
+  detectInvalidDateAttempt,
   extractDobFromText,
   formatAgeCriteriaOverview,
   parseFlexibleDob,
@@ -73,6 +74,13 @@ CURRENT PARENT JOURNEY STATE:
 • Mother Name: ${ctx.motherName || "Not specified"}
 • Mobile Number: ${ctx.phone || "Not specified"}
 • Reference Number: ${ctx.referenceNumber || "None"}
+
+OFFICIAL CAMPUS & SCHOOL TIMINGS (VERIFIED GROUNDED FACTS):
+• School Name: Sarvada Modern Secondary School (Est. 1972, CBSE Affiliated, School ID: 1104340)
+• School Timings: **${SCHOOL_INFO.schoolTimings}**
+• Office & Admission Desk Hours: **${SCHOOL_INFO.officeHours}**
+• Address: **${SCHOOL_INFO.address}**
+• Helpline: **${SCHOOL_INFO.phoneDisplay}**
 
 OFFICIAL PRE-SCHOOL (NURSERY) ADMISSION NOTICE & FACTS (SESSION 2027-28):
 • Session: **2027-28** (For Pre-School / Nursery & K–10 Admissions). Always evaluate age as on **31st March 2027** (sessionYear = 2027).
@@ -316,6 +324,20 @@ async function executeAgentTool(name: string, args: Record<string, any>) {
   }
 }
 
+type ReplyLangMode = "en" | "hi" | "hinglish";
+
+function getReplyLangMode(langCode?: string): ReplyLangMode {
+  if (langCode === "hi") return "hi";
+  if (langCode === "hinglish") return "hinglish";
+  return "en";
+}
+
+function pickLang<T>(mode: ReplyLangMode, variants: { en: T; hi: T; hinglish: T }): T {
+  if (mode === "hi") return variants.hi;
+  if (mode === "hinglish") return variants.hinglish;
+  return variants.en;
+}
+
 // Generate context-aware suggested actions matching current journey stage
 function generateSuggestedActions(ctx: AdmissionJourneyContext): string[] {
   return getLocalizedSuggestedActions(ctx.language || "en", ctx.stage, ctx.grade);
@@ -405,6 +427,7 @@ function extractEntities(
 ): {
   updates: Partial<AdmissionJourneyContext>;
   invalidPhoneError?: string;
+  invalidDobToken?: string;
   placeholderIntent?: "studentName" | "parentName" | "phone";
 } {
   const updates: Partial<AdmissionJourneyContext> = {};
@@ -420,10 +443,8 @@ function extractEntities(
     placeholderIntent = "phone";
   }
 
-  // Strip dates BEFORE scanning for digits/phones so "15-05-22" or "15.05.2022" never triggers phone validation
-  const textWithoutDates = text
-    .replace(/\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/g, " ")
-    .replace(/\b\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})\b/g, " ");
+  // Strip date-like tokens BEFORE scanning for digits/phones so "15-05-22" or "12-12-1212" never triggers phone validation
+  const textWithoutDates = text.replace(/\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b/g, " ");
 
   // 1. Direct & Labeled Phone Extraction + Strict Validation
   const labeledPhoneMatch = textWithoutDates.match(
@@ -456,8 +477,14 @@ function extractEntities(
 
   // 2. Unified DOB Extraction (DD-MM-YY, DD/MM/YY, DD.MM.YY, DD-MM-YYYY, YYYY-MM-DD, Month names)
   const parsedDob = extractDobFromText(text);
+  let invalidDobToken: string | undefined;
   if (parsedDob) {
     updates.dob = parsedDob;
+  } else {
+    const badDate = detectInvalidDateAttempt(text);
+    if (badDate) {
+      invalidDobToken = badDate;
+    }
   }
 
   // 3. Direct Reference Number Extraction
@@ -642,6 +669,7 @@ function extractEntities(
     currentCtx.stage === "COLLECTING_DETAILS" &&
     !placeholderIntent &&
     !parsedDob &&
+    !invalidDobToken &&
     !updates.grade &&
     !isPlaceholderOrCommandPhrase(trimmedInput)
   ) {
@@ -687,7 +715,7 @@ function extractEntities(
     updates.parentName = updates.fatherName;
   }
 
-  return { updates, invalidPhoneError, placeholderIntent };
+  return { updates, invalidPhoneError, invalidDobToken, placeholderIntent };
 }
 
 // Scope check
@@ -766,28 +794,59 @@ export async function POST(req: Request) {
       currentCtx.fatherName = undefined;
     }
 
-    const { updates: extracted, invalidPhoneError, placeholderIntent } = extractEntities(trimmedMsg, currentCtx);
+    const { updates: extracted, invalidPhoneError, invalidDobToken, placeholderIntent } = extractEntities(trimmedMsg, currentCtx);
     Object.assign(currentCtx, extracted);
+    currentCtx.language = detectedLang.code;
+    currentCtx.languageName = detectedLang.name;
 
-    const isHindi = detectedLang.code === "hi" || detectedLang.code === "hinglish";
+    const langMode = getReplyLangMode(detectedLang.code);
 
     // Guard: If user clicked/sent a prompt chip placeholder like "Enter Student Name", ask for the real input without calling LLM/registration junk
     if (placeholderIntent) {
       currentCtx.stage = "COLLECTING_DETAILS";
-      const promptMap = isHindi
-        ? {
-            studentName: `कृपया नीचे टेक्स्ट बॉक्स में **बच्चे का वास्तविक पूरा नाम** लिखें (उदाहरण: *Aarav Sharma*):`,
-            parentName: `कृपया नीचे टेक्स्ट बॉक्स में **पिता या माता का वास्तविक पूरा नाम** लिखें:`,
-            phone: `कृपया नीचे टेक्स्ट बॉक्स में **10 अंकों का सही मोबाइल नंबर** लिखें (जैसे \`9876543210\`):`,
-          }
-        : {
-            studentName: `Please type the **student's actual Full Name** in the message box below (for example: *Aarav Sharma*).`,
-            parentName: `Please type the **father's or mother's actual Full Name** in the message box below.`,
-            phone: `Please type your valid **10-digit Indian mobile number** (starting with 6–9, e.g. \`9876543210\`) in the message box below.`,
-          };
+      const promptMap = pickLang(langMode, {
+        hi: {
+          studentName: `कृपया नीचे टेक्स्ट बॉक्स में **बच्चे का वास्तविक पूरा नाम** लिखें (उदाहरण: *Aarav Sharma*):`,
+          parentName: `कृपया नीचे टेक्स्ट बॉक्स में **पिता या माता का वास्तविक पूरा नाम** लिखें:`,
+          phone: `कृपया नीचे टेक्स्ट बॉक्स में **10 अंकों का सही मोबाइल नंबर** लिखें (जैसे \`9876543210\`):`,
+        },
+        hinglish: {
+          studentName: `Kripya neeche message box mein **student ka asli Full Name** type karein (jaise: *Aarav Sharma*):`,
+          parentName: `Kripya neeche message box mein **father ya mother ka asli Full Name** type karein:`,
+          phone: `Kripya neeche message box mein apna **10-digit valid mobile number** type karein (6, 7, 8 ya 9 se shuru, jaise \`9876543210\`):`,
+        },
+        en: {
+          studentName: `Please type the **student's actual Full Name** in the message box below (for example: *Aarav Sharma*).`,
+          parentName: `Please type the **father's or mother's actual Full Name** in the message box below.`,
+          phone: `Please type your valid **10-digit Indian mobile number** (starting with 6–9, e.g. \`9876543210\`) in the message box below.`,
+        },
+      });
 
       return NextResponse.json({
         reply: promptMap[placeholderIntent],
+        sessionContext: currentCtx,
+        suggestedActions: generateSuggestedActions(currentCtx),
+        executedTools: [],
+      });
+    }
+
+    // Guard: Invalid/out-of-range Date of Birth (e.g. "12-12-1212" or "31/02/2023")
+    const looksLikeNoticeScheduleQuery = /\b(?:schedule|last\s*date|deadline|merit\s*list|waiting\s*list|draw|notification|2027-28)\b/i.test(
+      trimmedMsg
+    );
+    if (invalidDobToken && !extracted.dob && !looksLikeNoticeScheduleQuery) {
+      return NextResponse.json({
+        reply: pickLang(langMode, {
+          hi:
+            `⚠️ **यह जन्मतिथि (\`${invalidDobToken}\`) मान्य नहीं है।**\n\n` +
+            `कृपया बच्चे की सही **जन्मतिथि (DOB)** \`DD-MM-YYYY\` या \`DD-MM-YY\` प्रारूप में लिखें (जैसे \`15-05-2022\` या \`15-05-22\`), या सीधे **कक्षा (Class)** बताएं (जैसे \`Nursery\`, \`LKG\`, \`Class 1st\`, \`Class 6th\`):`,
+          hinglish:
+            `⚠️ **Yeh Date of Birth (\`${invalidDobToken}\`) valid nahi lag rahi hai.**\n\n` +
+            `Kripya bache ki sahi **Date of Birth (DOB)** \`DD-MM-YYYY\` ya \`DD-MM-YY\` format mein likhein (jaise \`15-05-2022\` ya \`15-05-22\`), ya seedhe **Class** bataein (jaise \`Nursery\`, \`LKG\`, \`Class 1st\`, \`Class 6th\`):`,
+          en:
+            `⚠️ **Invalid Date of Birth (\`${invalidDobToken}\`):** This does not appear to be a valid student birth date.\n\n` +
+            `Please enter your child's actual **Date of Birth (DOB)** in \`DD-MM-YYYY\` or \`DD-MM-YY\` format (for example \`15-05-2022\` or \`15-05-22\`), or tell me which **Class** you are seeking admission for:`,
+        }),
         sessionContext: currentCtx,
         suggestedActions: generateSuggestedActions(currentCtx),
         executedTools: [],
@@ -798,11 +857,15 @@ export async function POST(req: Request) {
     // GUARDRAIL 1: Scope & Security Guardrail
     // ─────────────────────────────────────────────────────────────
     if (isOutOfScope(trimmedMsg)) {
-      const declineMsg = isHindi
-        ? "नमस्ते! 🙏 मैं **सर्वदा मॉडर्न सेकेंडरी स्कूल** का AI एडमिशन काउंसलर हूँ। मैं केवल स्कूल एडमिशन, CBSE पाठ्यक्रम, DOE उम्र पात्रता, आवश्यक दस्तावेज व विद्यालय की जानकारी में आपकी सहायता कर सकता हूँ।\n\nआप अपने बच्चे के एडमिशन के बारे में क्या जानना चाहते हैं?"
-        : "Namaste! 🙏 I am the dedicated Admission Counselor for **Sarvada Modern Secondary School**. " +
+      const declineMsg = pickLang(langMode, {
+        hi: "नमस्ते! 🙏 मैं **सर्वदा मॉडर्न सेकेंडरी स्कूल** का AI एडमिशन काउंसलर हूँ। मैं केवल स्कूल एडमिशन, CBSE पाठ्यक्रम, DOE उम्र पात्रता, आवश्यक दस्तावेज व विद्यालय की जानकारी में आपकी सहायता कर सकता हूँ।\n\nआप अपने बच्चे के एडमिशन के बारे में क्या जानना चाहते हैं?",
+        hinglish:
+          "Namaste! 🙏 Main **Sarvada Modern Secondary School** ka AI Admission Counselor hoon. Main sirf school admission, CBSE curriculum, DOE age criteria, required documents aur campus info mein madad kar sakta hoon.\n\nAap apne bache ke admission ke baare mein kya jaanna chahte hain?",
+        en:
+          "Namaste! 🙏 I am the dedicated Admission Counselor for **Sarvada Modern Secondary School**. " +
           "I can only assist you with school admissions, DOE age criteria, required documents, CBSE curriculum, and campus information.\n\n" +
-          "How can I help you regarding your child's schooling?";
+          "How can I help you regarding your child's schooling?",
+      });
 
       return NextResponse.json({
         reply: declineMsg,
@@ -985,9 +1048,11 @@ export async function POST(req: Request) {
 
     if (invalidPhoneError && !extracted.phone) {
       return NextResponse.json({
-        reply: isHindi
-          ? `⚠️ **मोबाइल नंबर सही नहीं है:** ${invalidPhoneError}\n\nकृपया **6, 7, 8 या 9 से शुरू होने वाला 10 अंकों का सही भारतीय मोबाइल नंबर** दर्ज करें (जैसे \`9876543210\` या \`+91 98765 43210\`)।`
-          : `⚠️ **Invalid Contact Number:** ${invalidPhoneError}\n\nPlease enter a valid **10-digit Indian mobile number starting with 6, 7, 8, or 9** (for example \`9876543210\` or \`+91 98765 43210\`).`,
+        reply: pickLang(langMode, {
+          hi: `⚠️ **मोबाइल नंबर सही नहीं है:** ${invalidPhoneError}\n\nकृपया **6, 7, 8 या 9 से शुरू होने वाला 10 अंकों का सही भारतीय मोबाइल नंबर** दर्ज करें (जैसे \`9876543210\` या \`+91 98765 43210\`)।`,
+          hinglish: `⚠️ **Mobile number valid nahi hai:** ${invalidPhoneError}\n\nKripya **6, 7, 8 ya 9 se shuru hone wala 10-digit Indian mobile number** likhein (jaise \`9876543210\` ya \`+91 98765 43210\`).`,
+          en: `⚠️ **Invalid Contact Number:** ${invalidPhoneError}\n\nPlease enter a valid **10-digit Indian mobile number starting with 6, 7, 8, or 9** (for example \`9876543210\` or \`+91 98765 43210\`).`,
+        }),
         sessionContext: currentCtx,
         suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
@@ -1013,9 +1078,9 @@ export async function POST(req: Request) {
         currentCtx.phone = primary.phone || currentCtx.phone;
         currentCtx.stage = "REGISTERED";
 
-        if (isHindi) {
-          return NextResponse.json({
-            reply:
+        return NextResponse.json({
+          reply: pickLang(langMode, {
+            hi:
               `नमस्ते! 🙏 हमें आपके रिकॉर्ड की जानकारी मिल गई है:\n\n` +
               `• **रेफरेंस नंबर (Ref No):** \`${primary.referenceNumber}\`\n` +
               `• **छात्र का नाम:** ${primary.studentName}\n` +
@@ -1023,24 +1088,25 @@ export async function POST(req: Request) {
               `• **आवेदन स्थिति (Status):** ${primary.status === "VERIFIED" ? "सत्यापित (Verified)" : "सक्रिय / विचाराधीन (Active / In Review)"}\n` +
               `• **पंजीकृत तिथि:** ${primary.createdDate ? primary.createdDate.slice(0, 10) : "2026"}\n\n` +
               `हमारी एडमिशन टीम आपसे जल्द ही संपर्क करेगी। क्या आप एडमिशन फॉर्म डाउनलोड करना चाहते हैं या किसी अन्य बच्चे के लिए नया दाखिला आवेदन करना चाहते हैं?`,
-            sessionContext: currentCtx,
-            suggestedActions: ["एडमिशन फॉर्म डाउनलोड करें (PDF)", "अन्य बच्चे का एडमिशन करें", "स्कूल का समय व पता"],
-            executedTools,
-            referenceNumber: primary.referenceNumber,
-          });
-        }
-
-        return NextResponse.json({
-          reply:
-            `Namaste! 🙏 We found your active admission inquiry record:\n\n` +
-            `• **Reference Number:** \`${primary.referenceNumber}\`\n` +
-            `• **Student Name:** ${primary.studentName}\n` +
-            `• **Class:** ${primary.grade}\n` +
-            `• **Application Status:** ${primary.status === "VERIFIED" ? "Verified" : "Active / In Review"}\n` +
-            `• **Submission Date:** ${primary.createdDate ? primary.createdDate.slice(0, 10) : "2026"}\n\n` +
-            `Our admissions desk will contact you regarding next steps. Would you like to download the admission form PDF or register another child?`,
+            hinglish:
+              `Namaste! 🙏 Aapka active admission record mil gaya hai:\n\n` +
+              `• **Reference Number:** \`${primary.referenceNumber}\`\n` +
+              `• **Student Name:** ${primary.studentName}\n` +
+              `• **Class:** ${primary.grade}\n` +
+              `• **Status:** ${primary.status === "VERIFIED" ? "Verified" : "Active / In Review"}\n` +
+              `• **Submission Date:** ${primary.createdDate ? primary.createdDate.slice(0, 10) : "2026"}\n\n` +
+              `Hamari admissions team aapse jald hi contact karegi. Kya aap admission form download karna chahte hain ya kisi aur child ke liye registration karna chahte hain?`,
+            en:
+              `Namaste! 🙏 We found your active admission inquiry record:\n\n` +
+              `• **Reference Number:** \`${primary.referenceNumber}\`\n` +
+              `• **Student Name:** ${primary.studentName}\n` +
+              `• **Class:** ${primary.grade}\n` +
+              `• **Application Status:** ${primary.status === "VERIFIED" ? "Verified" : "Active / In Review"}\n` +
+              `• **Submission Date:** ${primary.createdDate ? primary.createdDate.slice(0, 10) : "2026"}\n\n` +
+              `Our admissions desk will contact you regarding next steps. Would you like to download the admission form PDF or register another child?`,
+          }),
           sessionContext: currentCtx,
-          suggestedActions: ["Download Admission Form (PDF)", "Register Another Child", "School Timings & Location"],
+          suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
           referenceNumber: primary.referenceNumber,
         });
@@ -1048,17 +1114,27 @@ export async function POST(req: Request) {
     }
 
     // Intent detections (strictly grounded on CURRENT message + genuine new updates, never trapping on old DOB)
-    const isAskingProcedure = /kaise\s*hoga|kaise\s*hota\s*hai|process|procedure|steps|kaise\s*kare|kaise\s*karwaye|tarika|process\s*kya\s*hai|admission\s*process/i.test(lower);
-    const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents?|dastavez|kagaz|papers|tc|marksheet|apaar|\bpen\b|permanent\s*enrol?ment|transfer\s*certificate/i.test(lower);
-    const isAskingFees = /fees?|kitna\s*lagega|kharcha|charges|shulk|fee\s*structure/i.test(lower);
-    const isAskingSchedule = /schedule|last date|deadline|first list|second list|merit list|waiting list|ews|2027|form kab|tarikh|antim tithi/i.test(lower);
-    const isAskingPoints = /point|distance|criteria.*point|sibling|door|doori|first born|alumni|single parent/i.test(lower);
-    const isAskingContactInfo = /\b(?:time|timing|timings|address|where|kahan|samay|pata|contact|phone|location)\b/i.test(lower);
-    const isExplicitRegisterIntent = /\b(?:register|apply|form\s*bhar\w*|admission\s*lena|dakhila\s*lena|enroll?|enrol)\b/i.test(lower);
+    const isAskingProcedure = /kaise\s*hoga|kaise\s*hota\s*hai|process|procedure|steps|kaise\s*kare|kaise\s*karwaye|tarika|process\s*kya\s*hai|admission\s*process|प्रक्रिया|कैसे\s*होगा/.test(lower);
+    const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents?|dastavez|kagaz|papers|tc|marksheet|apaar|\bpen\b|permanent\s*enrol?ment|transfer\s*certificate|दस्तावेज|कागज|कागज़|डॉक्यूमेंट|प्रमाण\s*पत्र/i.test(lower);
+    const isAskingFees = /fees?|kitna\s*lagega|kharcha|charges|shulk|fee\s*structure|फीस|शुल्क|खर्च/i.test(lower);
+    const isAskingSchedule = /schedule|last date|deadline|first list|second list|merit list|waiting list|ews|2027|form kab|tarikh|antim tithi|शेड्यूल|अंतिम\s*तिथि|मेरिट\s*लिस्ट/i.test(lower);
+    const isAskingPoints = /point|distance|criteria.*point|sibling|door|doori|first born|alumni|single parent|पॉइंट|अंक|दूरी/i.test(lower);
+    const isAskingContactInfo =
+      /\b(?:time|timing|timings|hours|opening|address|where|kahan|samay|pata|contact|phone|location|chutti|chhutti)\b|kitne\s*baje|kab\s*se\s*kab|kab\s*khulta|समय|पता|लोकेशन|कहाँ|कहां|संपर्क|फोन|फ़ोन|कितने\s*बजे|कब\s*से\s*कब|कब\s*तक/i.test(
+        lower
+      );
+    const isExplicitRegisterIntent =
+      /\b(?:register|apply|admit|enroll?|enrol|form\s*bhar\w*|(?:admission|dakhila|pravesh)\s*(?:lena|karwana|karna|karana|krwana|krna|chahiye|chahte|chaiye|ke\s*liye|kar\s*do|karna\s*hai|karwana\s*hai|register\s*karein)|looking\s*for\s*admission|want\s*(?:to\s*)?(?:admit|enroll?|apply|admission)|bacche\s*ka\s*(?:admission|dakhila))\b/i.test(
+        lower
+      ) ||
+      /(?:एडमिशन|दाखिला|प्रवेश|पंजीकरण|इंक्वायरी|इनक्वायरी)\s*(?:इंक्वायरी\s*)?(?:करवाना|कराना|करना|लेना|चाहिए|दर्ज\s*करें|फॉर्म|करें)|फॉर्म\s*भर|बच्चे\s*का\s*(?:एडमिशन|दाखिला)/.test(
+        lower
+      );
     const isAffirmativeContinuation =
       /^(?:yes|yeah|yep|ok|okay|sure|fine|proceed|continue|next|haan|ha|ji|aage|theek|thik|chaliye|start|go ahead|yes please|ok proceed|okay proceed|haan ji|aur aage|what next|next step|ab kya|agey)\.?$/i.test(
         lower.trim()
       ) ||
+      /^(?:हाँ|हां|हा|जी|आगे|ठीक|चलिए)\.?$/.test(lower.trim()) ||
       /\b(?:okay\s*proceed|ok\s*proceed|go\s*ahead|what\s*next|next\s*step|move\s*forward|proceed\s*with|yes\s*register)\b/i.test(
         lower
       );
@@ -1068,6 +1144,7 @@ export async function POST(req: Request) {
       /\b(?:eligible|eligibility|age|born|dob|umra|umr|patrata|age\s*criteria|age\s*chart|age\s*limit)\b/i.test(
         lower
       ) ||
+      /उम्र|आयु|पात्रता/.test(lower) ||
       (/\bcriteria\b/i.test(lower) && !isAskingPoints);
     const isAskingEligibilityWithNewGrade = Boolean(
       currentCtx.dob &&
@@ -1096,6 +1173,7 @@ export async function POST(req: Request) {
       !isAskingPoints &&
       !shouldRunEligibilityRoute &&
       !isAskingFees &&
+      !isAskingContactInfo &&
       (isAskingProcedure || isAskingDocuments || Boolean(currentCtx.address) || lower.includes("admission") || lower.includes("dakhila"))
     ) {
       currentCtx.stage = "COLLECTING_DETAILS";
@@ -1103,58 +1181,57 @@ export async function POST(req: Request) {
       const docData = getRequiredDocuments(grade);
       executedTools.push({ name: "getRequiredDocuments", args: { grade }, result: docData });
 
-      if (isHindi) {
-        let reply = `नमस्ते! 🙏 **सर्वदा मॉडर्न सेकेंडरी स्कूल** (CBSE 1104340) में **${grade}** में एडमिशन के लिए आपका हार्दिक स्वागत है।\n\n`;
-
-        if (currentCtx.address) {
-          reply += `📍 **विद्यालय का स्थान (Location):**\nहमारा विद्यालय **सादतपुर एक्सटेंशन, करावल नगर रोड (सुक्कार बाजार, गली नं. 1)** में ही स्थित है, जो **${currentCtx.address}** के बिल्कुल निकट है।\n\n`;
-        }
-
-        reply += `### 1️⃣ एडमिशन प्रक्रिया (Admission Procedure — कैसे होगा?):\n`;
-        reply += `1. **पंजीकरण:** छात्र व अभिभावक का प्राथमिक विवरण दर्ज कर सीट इनक्वायरी बनाई जाती है।\n`;
-        reply += `2. **दस्तावेज सत्यापन:** आप विद्यालय कैंपस आकर मूल दस्तावेजों की जांच करवाते हैं।\n`;
-        reply += `3. **प्रवेश पुष्टि व रोल नंबर:** सत्यापन के बाद फॉर्म सबमिट कर छात्र का प्रवेश सुनिश्चित कर दिया जाता है।\n\n`;
-
-        reply += `### 2️⃣ ${grade} के लिए जरूरी दस्तावेज (Documents — क्या-क्या देना होगा?):\n`;
-        docData.documents.forEach((d, i) => {
-          reply += `${i + 1}. **${d.title}**\n`;
-        });
-
-        reply += `\nप्रक्रिया शुरू करने के लिए कृपया **बच्चे का नाम** और अपना **10 अंकों का मोबाइल नंबर** बताएं ताकि हमारे एडमिशन विभाग से आपकी सीट सुरक्षित की जा सके:`;
-
-        return NextResponse.json({
-          reply,
-          sessionContext: currentCtx,
-          suggestedActions: ["छात्र का नाम दर्ज करें", "उम्र पात्रता जांचें", "स्कूल का समय व पता"],
-          executedTools,
-        });
-      }
-
-      let reply = `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School** (CBSE 1104340) for **${grade}** admissions.\n\n`;
-      if (currentCtx.address) {
-        reply += `📍 **Campus Proximity:**\nOur campus is situated on **Sadatpur Extension, Karawal Nagar Road**, right near **${currentCtx.address}**.\n\n`;
-      }
-      reply += `### 1️⃣ Admission Procedure (Step-by-step):\n`;
-      reply += `1. **Inquiry & Registration:** Record applicant student and parent details.\n`;
-      reply += `2. **Campus Visit & Verification:** Verify original documents at our admissions desk.\n`;
-      reply += `3. **Enrollment Confirmation:** Complete enrollment and admission confirmation.\n\n`;
-      reply += `### 2️⃣ Required Documents for ${grade}:\n`;
-      docData.documents.forEach((d, i) => {
-        reply += `${i + 1}. **${d.title}** — ${d.desc}\n`;
+      const reply = pickLang(langMode, {
+        hi:
+          `नमस्ते! 🙏 **सर्वदा मॉडर्न सेकेंडरी स्कूल** (CBSE 1104340) में **${grade}** में एडमिशन के लिए आपका हार्दिक स्वागत है।\n\n` +
+          (currentCtx.address
+            ? `📍 **विद्यालय का स्थान (Location):**\nहमारा विद्यालय **सादतपुर एक्सटेंशन, करावल नगर रोड (सुक्कार बाजार, गली नं. 1)** में ही स्थित है, जो **${currentCtx.address}** के बिल्कुल निकट है।\n\n`
+            : "") +
+          `### 1️⃣ एडमिशन प्रक्रिया (Admission Procedure — कैसे होगा?):\n` +
+          `1. **पंजीकरण:** छात्र व अभिभावक का प्राथमिक विवरण दर्ज कर सीट इनक्वायरी बनाई जाती है।\n` +
+          `2. **दस्तावेज सत्यापन:** आप विद्यालय कैंपस आकर मूल दस्तावेजों की जांच करवाते हैं।\n` +
+          `3. **प्रवेश पुष्टि व रोल नंबर:** सत्यापन के बाद फॉर्म सबमिट कर छात्र का प्रवेश सुनिश्चित कर दिया जाता है।\n\n` +
+          `### 2️⃣ ${grade} के लिए जरूरी दस्तावेज (Documents — क्या-क्या देना होगा?):\n` +
+          docData.documents.map((d, i) => `${i + 1}. **${d.title}**`).join("\n") +
+          `\n\nप्रक्रिया शुरू करने के लिए कृपया **बच्चे का नाम** और अपना **10 अंकों का मोबाइल नंबर** बताएं ताकि हमारे एडमिशन विभाग से आपकी सीट सुरक्षित की जा सके:`,
+        hinglish:
+          `Namaste! 🙏 **Sarvada Modern Secondary School** (CBSE 1104340) mein **${grade}** admission ke liye aapka swagat hai.\n\n` +
+          (currentCtx.address
+            ? `📍 **Campus Location:**\nHamara school **Sadatpur Extension, Karawal Nagar Road (Sukkar Bazar, Gali No. 1)** mein hi sthit hai, jo **${currentCtx.address}** ke bilkul paas hai.\n\n`
+            : "") +
+          `### 1️⃣ Admission Process (Kaise Hoga?):\n` +
+          `1. **Inquiry Registration:** Student aur parent ki basic details note ki jaati hain.\n` +
+          `2. **Document Verification:** Aap school office aakar original documents verify karwate hain.\n` +
+          `3. **Admission Confirmation:** Verification ke baad form submit karke admission confirm hota hai.\n\n` +
+          `### 2️⃣ ${grade} ke liye Zaroori Documents:\n` +
+          docData.documents.map((d, i) => `${i + 1}. **${d.title}**`).join("\n") +
+          `\n\nRegistration shuru karne ke liye kripya **student ka naam** aur apna **10-digit mobile number** bataein:`,
+        en:
+          `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School** (CBSE 1104340) for **${grade}** admissions.\n\n` +
+          (currentCtx.address
+            ? `📍 **Campus Proximity:**\nOur campus is situated on **Sadatpur Extension, Karawal Nagar Road**, right near **${currentCtx.address}**.\n\n`
+            : "") +
+          `### 1️⃣ Admission Procedure (Step-by-step):\n` +
+          `1. **Inquiry & Registration:** Record applicant student and parent details.\n` +
+          `2. **Campus Visit & Verification:** Verify original documents at our admissions desk.\n` +
+          `3. **Enrollment Confirmation:** Complete enrollment and admission confirmation.\n\n` +
+          `### 2️⃣ Required Documents for ${grade}:\n` +
+          docData.documents.map((d, i) => `${i + 1}. **${d.title}** — ${d.desc}`).join("\n") +
+          `\n\nTo begin registration, please share your **Child's Full Name** and **10-digit Mobile Number**:`,
       });
-      reply += `\nTo begin registration, please share your **Child's Full Name** and **10-digit Mobile Number**:`;
 
       return NextResponse.json({
         reply,
         sessionContext: currentCtx,
-        suggestedActions: ["Register Admission Inquiry", "Check Age Eligibility", "School Timings & Location"],
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
       });
     }
 
     // ROUTE 2: REGISTRATION & LEAD CAPTURE STATE MACHINE (Handles all multi-field inputs and multi-turn progression)
+    const hasPureFormCommand = /\b(?:register|apply|form\s*bhar\w*|submit)\b/i.test(lower);
     const blockRoute2ForInfoQuery =
-      !isExplicitRegisterIntent &&
+      !hasPureFormCommand &&
       !hasNewLeadProgress &&
       (shouldRunEligibilityRoute || isAskingDocuments || isAskingFees || isAskingSchedule || isAskingPoints || isAskingContactInfo);
 
@@ -1172,11 +1249,19 @@ export async function POST(req: Request) {
       // Step A: Missing Grade
       if (!currentCtx.grade) {
         return NextResponse.json({
-          reply: isHindi
-            ? `दाखिला पंजीकरण शुरू करने के लिए कृपया बताएं कि आप **किस कक्षा (Class)** में एडमिशन लेना चाहते हैं? (जैसे: Nursery, LKG, UKG, Class 1st, Class 6th, Class 7th):`
-            : `To begin registration, please specify which **Class / Grade** you are seeking admission for (e.g. Nursery, LKG, UKG, Class 1st, Class 6th, Class 7th):`,
+          reply: pickLang(langMode, {
+            hi:
+              `दाखिला पंजीकरण शुरू करने के लिए कृपया बताएं कि आप **किस कक्षा (Class)** में एडमिशन लेना चाहते हैं?\n\n` +
+              `जैसे: **Nursery, LKG, UKG, Class 1st, Class 6th** — या बच्चे की **जन्मतिथि (DOB)** \`DD-MM-YYYY\` (जैसे \`15-05-2022\`) बताएं ताकि मैं सही कक्षा सुझा सकूँ:`,
+            hinglish:
+              `Zaroor! Admission registration shuru karne ke liye kripya bataein ki aap **kis Class** mein admission karwana chahte hain?\n\n` +
+              `Jaise: **Nursery, LKG, UKG, Class 1st, Class 6th** — ya apne bache ki **Date of Birth (DOB)** \`DD-MM-YYYY\` (jaise \`15-05-2022\`) likhein taaki main sahi class suggest kar sakoon:`,
+            en:
+              `To begin registration, please specify which **Class / Grade** you are seeking admission for (e.g. **Nursery, LKG, UKG, Class 1st, Class 6th**), ` +
+              `or share your child's **Date of Birth (DOB)** in \`DD-MM-YYYY\` format so I can suggest the right class:`,
+          }),
           sessionContext: currentCtx,
-          suggestedActions: isHindi ? ["Nursery", "Class 1st", "Class 6th"] : ["Nursery", "Class 1st", "Class 6th"],
+          suggestedActions: ["Nursery", "LKG", "Class 1st", "Class 6th"],
           executedTools,
         });
       }
@@ -1184,9 +1269,11 @@ export async function POST(req: Request) {
       // Step B: Missing Student Name
       if (!currentCtx.studentName) {
         return NextResponse.json({
-          reply: isHindi
-            ? `**सर्वदा मॉडर्न सेकेंडरी स्कूल** में **${currentCtx.grade}** के लिए दाखिला पंजीकरण:\n\n1. कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** नीचे टाइप करें (उदाहरण: *Aarav Sharma*):`
-            : `Admission registration for **${currentCtx.grade}** at **Sarvada Modern Secondary School**:\n\n1. Please type the **Student's Full Name** below (for example: *Aarav Sharma*):`,
+          reply: pickLang(langMode, {
+            hi: `**सर्वदा मॉडर्न सेकेंडरी स्कूल** में **${currentCtx.grade}** के लिए दाखिला पंजीकरण:\n\n1. कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** नीचे टाइप करें (उदाहरण: *Aarav Sharma*):`,
+            hinglish: `**Sarvada Modern Secondary School** mein **${currentCtx.grade}** admission ke liye:\n\n1. Kripya **Student ka Full Name** neeche type karein (jaise: *Aarav Sharma*):`,
+            en: `Admission registration for **${currentCtx.grade}** at **Sarvada Modern Secondary School**:\n\n1. Please type the **Student's Full Name** below (for example: *Aarav Sharma*):`,
+          }),
           sessionContext: currentCtx,
           suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
@@ -1200,9 +1287,11 @@ export async function POST(req: Request) {
           ackText += ` और मोबाइल नंबर **${currentCtx.phone}**`;
         }
         return NextResponse.json({
-          reply: isHindi
-            ? `बहुत बढ़िया! ${ackText} नोट कर लिया गया है।\n\n2. कृपया **पिता या माता का पूरा नाम (Father's or Mother's Full Name)** लिखें ताकि आपका एडमिशन फॉर्म पूरा हो सके:`
-            : `Great! Noted student **${currentCtx.studentName}**${currentCtx.phone ? ` and mobile **${currentCtx.phone}**` : ""}.\n\n2. Please type the **Father's or Mother's Full Name** below:`,
+          reply: pickLang(langMode, {
+            hi: `बहुत बढ़िया! ${ackText} नोट कर लिया गया है।\n\n2. कृपया **पिता या माता का पूरा नाम (Father's or Mother's Full Name)** लिखें ताकि आपका एडमिशन फॉर्म पूरा हो सके:`,
+            hinglish: `Bahut badhiya! Student **${currentCtx.studentName}**${currentCtx.phone ? ` aur mobile **${currentCtx.phone}**` : ""} note kar liya gaya hai.\n\n2. Kripya **Father ya Mother ka Full Name** likhein taaki admission form aage badh sake:`,
+            en: `Great! Noted student **${currentCtx.studentName}**${currentCtx.phone ? ` and mobile **${currentCtx.phone}**` : ""}.\n\n2. Please type the **Father's or Mother's Full Name** below:`,
+          }),
           sessionContext: currentCtx,
           suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
@@ -1213,9 +1302,11 @@ export async function POST(req: Request) {
       const currentPhoneCheck = validateIndianPhone(currentCtx.phone || "");
       if (!currentCtx.phone || !currentPhoneCheck.valid) {
         return NextResponse.json({
-          reply: isHindi
-            ? `छात्र: **${currentCtx.studentName}** | अभिभावक: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. एडमिशन अपडेट और स्कूल वेरिफिकेशन के लिए कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`
-            : `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. Please enter your valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 below:`,
+          reply: pickLang(langMode, {
+            hi: `छात्र: **${currentCtx.studentName}** | अभिभावक: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. एडमिशन अपडेट और स्कूल वेरिफिकेशन के लिए कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`,
+            hinglish: `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. Admission updates aur verification ke liye kripya apna **10-digit valid mobile number** type karein (6, 7, 8 ya 9 se shuru):`,
+            en: `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. Please enter your valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 below:`,
+          }),
           sessionContext: currentCtx,
           suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
@@ -1238,28 +1329,26 @@ export async function POST(req: Request) {
         currentCtx.stage = "REGISTERED";
         currentCtx.referenceNumber = duplicateStudent.referenceNumber;
 
-        if (isHindi) {
-          return NextResponse.json({
-            reply:
+        return NextResponse.json({
+          reply: pickLang(langMode, {
+            hi:
               `नमस्ते **${parentName}** जी! आपके मोबाइल नंबर **${phone}** पर **${studentName}** (${duplicateStudent.grade || grade}) का एडमिशन रिकॉर्ड पहले से दर्ज है।\n\n` +
               `• **रेफरेंस नंबर (Ref No):** \`${duplicateStudent.referenceNumber}\`\n` +
               `• **स्थिति:** ${duplicateStudent.status === "VERIFIED" ? "सत्यापित" : "सक्रिय / विचाराधीन"}\n\n` +
               `आपकी इंक्वायरी पहले से हमारे एडमिशन रिकॉर्ड में सुरक्षित है। हमारा एडमिशन विभाग अगले 24 कार्य घंटों में आपसे संपर्क करेगा।`,
-            sessionContext: currentCtx,
-            suggestedActions: ["एडमिशन फॉर्म डाउनलोड करें (PDF)", "स्कूल का समय व पता", "स्थिति जांचें"],
-            executedTools,
-            referenceNumber: duplicateStudent.referenceNumber,
-          });
-        }
-
-        return NextResponse.json({
-          reply:
-            `Welcome back, **${parentName}**! We found an existing admission record for **${studentName}** (${duplicateStudent.grade || grade}) under mobile **${phone}**.\n\n` +
-            `• **Reference Number:** \`${duplicateStudent.referenceNumber}\`\n` +
-            `• **Status:** ${duplicateStudent.status === "VERIFIED" ? "Verified" : "Active / In Review"}\n\n` +
-            `Your application is already logged in our portal. Our admissions desk will call you shortly.`,
+            hinglish:
+              `Namaste **${parentName}** ji! Aapke mobile number **${phone}** par **${studentName}** (${duplicateStudent.grade || grade}) ka admission record pehle se registered hai.\n\n` +
+              `• **Reference Number:** \`${duplicateStudent.referenceNumber}\`\n` +
+              `• **Status:** ${duplicateStudent.status === "VERIFIED" ? "Verified" : "Active / In Review"}\n\n` +
+              `Aapki inquiry hamare portal mein saved hai. Hamari admissions team agle 24 business hours mein aapse call karegi.`,
+            en:
+              `Welcome back, **${parentName}**! We found an existing admission record for **${studentName}** (${duplicateStudent.grade || grade}) under mobile **${phone}**.\n\n` +
+              `• **Reference Number:** \`${duplicateStudent.referenceNumber}\`\n` +
+              `• **Status:** ${duplicateStudent.status === "VERIFIED" ? "Verified" : "Active / In Review"}\n\n` +
+              `Your application is already logged in our portal. Our admissions desk will call you shortly.`,
+          }),
           sessionContext: currentCtx,
-          suggestedActions: ["Download Admission Form (PDF)", "School Timings & Location", "Check Status"],
+          suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
           referenceNumber: duplicateStudent.referenceNumber,
         });
@@ -1292,69 +1381,73 @@ export async function POST(req: Request) {
       const asksNextStepOrDocs = /aur\s*kuch\s*chahiye|kya\s*chahiye|proces\s*karo|process\s*karo|agla|kya\s*dena\s*hoga|kaise\s*hoga/i.test(lower);
       const docData = getRequiredDocuments(grade);
 
-      if (isHindi) {
-        let reply = `🎉 **${grade} के लिए एडमिशन इंक्वायरी सफलतापूर्वक दर्ज हो गई है!**\n\n`;
-        reply += `• **रेफरेंस नंबर (Ref No):** \`${leadRes.referenceNumber}\`\n`;
-        reply += `• **छात्र का नाम:** ${studentName}\n`;
-        reply += `• **पिता का नाम:** ${currentCtx.fatherName || parentName}\n`;
-        if (currentCtx.motherName) reply += `• **माता का नाम:** ${currentCtx.motherName}\n`;
-        reply += `• **कक्षा:** ${grade}\n`;
-        reply += `• **मोबाइल नंबर:** ${phone}\n`;
-        if (currentCtx.address) reply += `• **क्षेत्र / पता:** ${currentCtx.address}\n`;
-        if (isSibling) reply += `• *(सहोदर रिकॉर्ड से संबद्ध: ${siblingRecord.studentName} - ${siblingRecord.grade})*\n`;
-        reply += `\n**सर्वदा मॉडर्न सेकेंडरी स्कूल** में रुचि दिखाने के लिए धन्यवाद। हमारा एडमिशन विभाग अगले 24 कार्य घंटों में आपसे संपर्क करेगा।\n\n`;
-
-        if (asksNextStepOrDocs) {
-          reply += `📋 **अगला कदम एवं आवश्यक दस्तावेज (Next Steps & Documents):**\n`;
-          reply += `आपने पूछा था *"और कुछ चाहिए तो बताओ"* — जी हाँ, स्कूल वेरिफिकेशन के समय निम्नलिखित दस्तावेज तैयार रखें:\n`;
-          docData.documents.forEach((d, i) => {
-            reply += `${i + 1}. **${d.title}**\n`;
-          });
-          reply += `\n`;
-        }
-
-        reply += `📍 **कैंपस विजिट व दस्तावेज सत्यापन:**\n`;
-        reply += `आप किसी भी कार्य दिवस (सोमवार से शनिवार, प्रातः 8:00 से दोपहर 2:30 बजे) विद्यालय कार्यालय आकर दस्तावेज सत्यापन करवा सकते हैं:\n`;
-        reply += `**A/18 गली नं. 1, सुक्कार बाजार, सादतपर एक्सटेंशन, करावल नगर रोड, नई दिल्ली — 110094**\n`;
-        reply += `हेल्पलाइन: **${SCHOOL_INFO.phoneDisplay}**`;
-
-        return NextResponse.json({
-          reply,
-          sessionContext: currentCtx,
-          suggestedActions: ["एडमिशन फॉर्म डाउनलोड करें (PDF)", "स्कूल का समय व पता", "मुख्य पृष्ठ"],
-          executedTools,
-          referenceNumber: leadRes.referenceNumber,
-        });
-      }
-
-      let reply = `🎉 **Admission Inquiry Registered Successfully!**\n\n`;
-      reply += `• **Reference Number:** \`${leadRes.referenceNumber}\`\n`;
-      reply += `• **Student Name:** ${studentName}\n`;
-      reply += `• **Father's Name:** ${currentCtx.fatherName || parentName}\n`;
-      if (currentCtx.motherName) reply += `• **Mother's Name:** ${currentCtx.motherName}\n`;
-      reply += `• **Class:** ${grade}\n`;
-      reply += `• **Contact Number:** ${phone}\n`;
-      if (currentCtx.address) reply += `• **Locality / Address:** ${currentCtx.address}\n`;
-      if (isSibling) reply += `• *(Linked to sibling record: ${siblingRecord.studentName} - ${siblingRecord.grade})*\n`;
-      reply += `\nThank you for registering with **Sarvada Modern Secondary School**. Our admissions desk will call you within 24 business hours.\n\n`;
-
-      if (asksNextStepOrDocs) {
-        reply += `📋 **Required Documents for Campus Verification:**\n`;
-        docData.documents.forEach((d, i) => {
-          reply += `${i + 1}. **${d.title}** — ${d.desc}\n`;
-        });
-        reply += `\n`;
-      }
-
-      reply += `📍 **Campus Visit & Verification:**\n`;
-      reply += `You may visit our school admissions counter Monday to Saturday between 8:00 AM – 2:30 PM:\n`;
-      reply += `**A/18 Gali No. 1, Sukkar Bazar, Sadatpur Extn., Karawal Nagar Road, New Delhi — 110094**\n`;
-      reply += `Helpline: **${SCHOOL_INFO.phoneDisplay}**`;
+      const reply = pickLang(langMode, {
+        hi:
+          `🎉 **${grade} के लिए एडमिशन इंक्वायरी सफलतापूर्वक दर्ज हो गई है!**\n\n` +
+          `• **रेफरेंस नंबर (Ref No):** \`${leadRes.referenceNumber}\`\n` +
+          `• **छात्र का नाम:** ${studentName}\n` +
+          `• **पिता का नाम:** ${currentCtx.fatherName || parentName}\n` +
+          (currentCtx.motherName ? `• **माता का नाम:** ${currentCtx.motherName}\n` : "") +
+          `• **कक्षा:** ${grade}\n` +
+          `• **मोबाइल नंबर:** ${phone}\n` +
+          (currentCtx.address ? `• **क्षेत्र / पता:** ${currentCtx.address}\n` : "") +
+          (isSibling ? `• *(सहोदर रिकॉर्ड से संबद्ध: ${siblingRecord.studentName} - ${siblingRecord.grade})*\n` : "") +
+          `\n**सर्वदा मॉडर्न सेकेंडरी स्कूल** में रुचि दिखाने के लिए धन्यवाद। हमारा एडमिशन विभाग अगले 24 कार्य घंटों में आपसे संपर्क करेगा।\n\n` +
+          (asksNextStepOrDocs
+            ? `📋 **अगला कदम एवं आवश्यक दस्तावेज (Next Steps & Documents):**\n` +
+              docData.documents.map((d, i) => `${i + 1}. **${d.title}**`).join("\n") +
+              `\n\n`
+            : "") +
+          `📍 **कैंपस विजिट व दस्तावेज सत्यापन:**\n` +
+          `आप किसी भी कार्य दिवस (सोमवार से शनिवार, प्रातः 8:00 से दोपहर 2:30 बजे) विद्यालय कार्यालय आकर दस्तावेज सत्यापन करवा सकते हैं:\n` +
+          `**A/18 गली नं. 1, सुक्कार बाजार, सादतपर एक्सटेंशन, करावल नगर रोड, नई दिल्ली — 110094**\n` +
+          `हेल्पलाइन: **${SCHOOL_INFO.phoneDisplay}**`,
+        hinglish:
+          `🎉 **${grade} ke liye Admission Inquiry successfully register ho gayi hai!**\n\n` +
+          `• **Reference Number:** \`${leadRes.referenceNumber}\`\n` +
+          `• **Student Name:** ${studentName}\n` +
+          `• **Father's Name:** ${currentCtx.fatherName || parentName}\n` +
+          (currentCtx.motherName ? `• **Mother's Name:** ${currentCtx.motherName}\n` : "") +
+          `• **Class:** ${grade}\n` +
+          `• **Mobile Number:** ${phone}\n` +
+          (currentCtx.address ? `• **Locality / Address:** ${currentCtx.address}\n` : "") +
+          (isSibling ? `• *(Sibling record linked: ${siblingRecord.studentName} - ${siblingRecord.grade})*\n` : "") +
+          `\n**Sarvada Modern Secondary School** mein registration karne ke liye dhanyawad! Hamari admissions team agle 24 business hours mein aapko call karegi.\n\n` +
+          (asksNextStepOrDocs
+            ? `📋 **Campus Verification ke liye Zaroori Documents:**\n` +
+              docData.documents.map((d, i) => `${i + 1}. **${d.title}**`).join("\n") +
+              `\n\n`
+            : "") +
+          `📍 **Campus Visit & Document Verification:**\n` +
+          `Monday to Saturday, subah 8:00 AM – dopahar 2:30 PM tak school office aa sakte hain:\n` +
+          `**A/18 Gali No. 1, Sukkar Bazar, Sadatpur Extn., Karawal Nagar Road, New Delhi — 110094**\n` +
+          `Helpline: **${SCHOOL_INFO.phoneDisplay}**`,
+        en:
+          `🎉 **Admission Inquiry Registered Successfully!**\n\n` +
+          `• **Reference Number:** \`${leadRes.referenceNumber}\`\n` +
+          `• **Student Name:** ${studentName}\n` +
+          `• **Father's Name:** ${currentCtx.fatherName || parentName}\n` +
+          (currentCtx.motherName ? `• **Mother's Name:** ${currentCtx.motherName}\n` : "") +
+          `• **Class:** ${grade}\n` +
+          `• **Contact Number:** ${phone}\n` +
+          (currentCtx.address ? `• **Locality / Address:** ${currentCtx.address}\n` : "") +
+          (isSibling ? `• *(Linked to sibling record: ${siblingRecord.studentName} - ${siblingRecord.grade})*\n` : "") +
+          `\nThank you for registering with **Sarvada Modern Secondary School**. Our admissions desk will call you within 24 business hours.\n\n` +
+          (asksNextStepOrDocs
+            ? `📋 **Required Documents for Campus Verification:**\n` +
+              docData.documents.map((d, i) => `${i + 1}. **${d.title}** — ${d.desc}`).join("\n") +
+              `\n\n`
+            : "") +
+          `📍 **Campus Visit & Verification:**\n` +
+          `You may visit our school admissions counter Monday to Saturday between 8:00 AM – 2:30 PM:\n` +
+          `**A/18 Gali No. 1, Sukkar Bazar, Sadatpur Extn., Karawal Nagar Road, New Delhi — 110094**\n` +
+          `Helpline: **${SCHOOL_INFO.phoneDisplay}**`,
+      });
 
       return NextResponse.json({
         reply,
         sessionContext: currentCtx,
-        suggestedActions: ["Download Admission Form (PDF)", "School Timings & Location", "Track Application Status"],
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
         referenceNumber: leadRes.referenceNumber,
       });
@@ -1381,8 +1474,8 @@ export async function POST(req: Request) {
           ? `${result.suggestedClass} (${result.suggestedBirthYearBand} · Born ${result.suggestedDobWindow})`
           : "कृपया विद्यालय कार्यालय से संपर्क करें / Contact Admission Desk (+91 99994 39422)";
 
-        if (isHindi) {
-          const reply =
+        const reply = pickLang(langMode, {
+          hi:
             `**उम्र पात्रता एवं अनुशंसित कक्षा (2027-28 Age Chart)**\n\n` +
             `• **जांची गई कक्षा:** ${result.grade}\n` +
             `• **31 मार्च ${sessionYear} को उम्र:** ${result.calculatedAge.formatted}\n` +
@@ -1391,29 +1484,34 @@ export async function POST(req: Request) {
             `• **उम्र के अनुसार सुझाई गई कक्षा (Suggested Class):** 🎓 **${suggestedDisplay}**\n\n` +
             `${result.eligible ? "आपका बच्चा इस कक्षा के लिए पूरी तरह योग्य है।" : result.message}\n` +
             (result.checkAndBalanceNote ? `\n📌 *नोट:* ${result.checkAndBalanceNote}\n` : "") +
-            `\nक्या आप **${result.suggestedClass || result.grade}** के लिए आवश्यक दस्तावेज देखना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं? (रजिस्टर करने के लिए *"Yes"* या छात्र का नाम लिखें)`;
-
-          return NextResponse.json({
-            reply,
-            sessionContext: currentCtx,
-            suggestedActions: generateSuggestedActions(currentCtx),
-            executedTools,
-          });
-        }
-
-        const reply =
-          `**Age Eligibility & Suggested Class Assessment (2027-28 Chart)**\n\n` +
-          `• **Class Evaluated:** ${result.grade}\n` +
-          `• **Age as on 31st March ${sessionYear}:** ${result.calculatedAge.formatted}\n` +
-          `• **Required Criteria:** ${result.requiredCriteria}\n` +
-          `• **Verdict:** ${result.eligible ? "✅ **Eligible**" : "⚠️ **Not Eligible for Requested Class**"}\n` +
-          (result.suggestedClass
-            ? `• **Suggested Class Based on Age:** 🎓 **${result.suggestedClass}** (${result.suggestedBirthYearBand} · Born ${result.suggestedDobWindow})\n`
-            : "") +
-          `\n${result.message}\n` +
-          (result.suggestion ? `\n💡 ${result.suggestion}\n` : "") +
-          (result.checkAndBalanceNote ? `📌 *Verification Note:* ${result.checkAndBalanceNote}\n` : "") +
-          `\nWould you like to review the required documents for **${result.suggestedClass || result.grade}**, or say **"Yes"** to register your admission inquiry?`;
+            `\nक्या आप **${result.suggestedClass || result.grade}** के लिए आवश्यक दस्तावेज देखना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं? (रजिस्टर करने के लिए *"Yes"* या छात्र का नाम लिखें)`,
+          hinglish:
+            `**Age Eligibility aur Suggested Class (2027-28 Chart)**\n\n` +
+            `• **Class Checked:** ${result.grade}\n` +
+            `• **31 March ${sessionYear} ko Age:** ${result.calculatedAge.formatted}\n` +
+            `• **Required Criteria:** ${result.requiredCriteria}\n` +
+            `• **Result:** ${result.eligible ? "✅ **Eligible**" : "⚠️ **Is Class ke liye Age Match Nahi Hui**"}\n` +
+            (result.suggestedClass
+              ? `• **Age ke hisaab se Suggested Class:** 🎓 **${result.suggestedClass}** (${result.suggestedBirthYearBand} · Born ${result.suggestedDobWindow})\n`
+              : `• **Suggested Class:** ${suggestedDisplay}\n`) +
+            `\n${result.message}\n` +
+            (result.suggestion ? `\n💡 ${result.suggestion}\n` : "") +
+            (result.checkAndBalanceNote ? `📌 *Note:* ${result.checkAndBalanceNote}\n` : "") +
+            `\nKya aap **${result.suggestedClass || result.grade}** ke zaroori documents dekhna chahte hain ya admission register karna chahte hain? (Register karne ke liye **"Yes"** ya bache ka naam likhein)`,
+          en:
+            `**Age Eligibility & Suggested Class Assessment (2027-28 Chart)**\n\n` +
+            `• **Class Evaluated:** ${result.grade}\n` +
+            `• **Age as on 31st March ${sessionYear}:** ${result.calculatedAge.formatted}\n` +
+            `• **Required Criteria:** ${result.requiredCriteria}\n` +
+            `• **Verdict:** ${result.eligible ? "✅ **Eligible**" : "⚠️ **Not Eligible for Requested Class**"}\n` +
+            (result.suggestedClass
+              ? `• **Suggested Class Based on Age:** 🎓 **${result.suggestedClass}** (${result.suggestedBirthYearBand} · Born ${result.suggestedDobWindow})\n`
+              : "") +
+            `\n${result.message}\n` +
+            (result.suggestion ? `\n💡 ${result.suggestion}\n` : "") +
+            (result.checkAndBalanceNote ? `📌 *Verification Note:* ${result.checkAndBalanceNote}\n` : "") +
+            `\nWould you like to review the required documents for **${result.suggestedClass || result.grade}**, or say **"Yes"** to register your admission inquiry?`,
+        });
 
         return NextResponse.json({
           reply,
@@ -1423,13 +1521,15 @@ export async function POST(req: Request) {
         });
       } else {
         const targetGrade = extracted.grade || (asksCriteriaSpecifically ? currentCtx.grade : "") || "";
-        const overviewText = formatAgeCriteriaOverview(targetGrade, isHindi);
+        const overviewText = formatAgeCriteriaOverview(targetGrade, langMode);
         return NextResponse.json({
           reply: overviewText,
           sessionContext: currentCtx,
-          suggestedActions: isHindi
-            ? ["आवश्यक दस्तावेज", "एडमिशन फॉर्म भरें", "100-पॉइंट क्राइटेरिया"]
-            : ["Required Documents", "Register Admission Inquiry", "100-Point Criteria"],
+          suggestedActions: pickLang(langMode, {
+            hi: ["आवश्यक दस्तावेज", "एडमिशन फॉर्म भरें", "100-पॉइंट क्राइटेरिया"],
+            hinglish: ["Required Documents", "Admission Register Karein", "100-Point Criteria"],
+            en: ["Required Documents", "Register Admission Inquiry", "100-Point Criteria"],
+          }),
           executedTools,
         });
       }
@@ -1437,6 +1537,7 @@ export async function POST(req: Request) {
 
     // ROUTE 4: REQUIRED DOCUMENTS
     if (
+      isAskingDocuments ||
       lower.includes("document") ||
       lower.includes("kya chahiye") ||
       lower.includes("papers") ||
@@ -1456,34 +1557,26 @@ export async function POST(req: Request) {
 
       currentCtx.stage = "DOCUMENTS_REVIEWED";
 
-      if (isHindi) {
-        let reply = `📋 **${docData.category} के लिए आवश्यक दस्तावेज (Mandatory Documents):**\n\n`;
-        docData.documents.forEach((d, i) => {
-          reply += `${i + 1}. **${d.title}** — ${d.desc}\n`;
-        });
-        reply += `\n**ध्यान देने योग्य बातें:**\n`;
-        docData.specialNotes.forEach((n) => {
-          reply += `• ${n}\n`;
-        });
-        reply += `\nक्या आप अभी अपनी एडमिशन इंक्वायरी रजिस्टर करना चाहेंगे?`;
-
-        return NextResponse.json({
-          reply,
-          sessionContext: currentCtx,
-          suggestedActions: ["हाँ, एडमिशन दर्ज करें", "उम्र पात्रता जांचें", "स्कूल का समय व पता"],
-          executedTools,
-        });
-      }
-
-      let reply = `📋 **Mandatory Documents Required for ${docData.category}:**\n\n`;
-      docData.documents.forEach((d, i) => {
-        reply += `${i + 1}. **${d.title}** — ${d.desc}\n`;
+      const reply = pickLang(langMode, {
+        hi:
+          `📋 **${docData.category} के लिए आवश्यक दस्तावेज (Mandatory Documents):**\n\n` +
+          docData.documents.map((d, i) => `${i + 1}. **${d.title}** — ${d.desc}`).join("\n") +
+          `\n\n**ध्यान देने योग्य बातें:**\n` +
+          docData.specialNotes.map((n) => `• ${n}`).join("\n") +
+          `\n\nक्या आप अभी अपनी एडमिशन इंक्वायरी रजिस्टर करना चाहेंगे?`,
+        hinglish:
+          `📋 **${docData.category} ke liye Zaroori Documents (Mandatory Documents):**\n\n` +
+          docData.documents.map((d, i) => `${i + 1}. **${d.title}** — ${d.desc}`).join("\n") +
+          `\n\n**Zaroori Baatein:**\n` +
+          docData.specialNotes.map((n) => `• ${n}`).join("\n") +
+          `\n\nKya aap abhi admission inquiry register karna chahenge?`,
+        en:
+          `📋 **Mandatory Documents Required for ${docData.category}:**\n\n` +
+          docData.documents.map((d, i) => `${i + 1}. **${d.title}** — ${d.desc}`).join("\n") +
+          `\n\n**Important Points to Note:**\n` +
+          docData.specialNotes.map((n) => `• ${n}`).join("\n") +
+          `\n\nWould you like me to register your admission inquiry now?`,
       });
-      reply += `\n**Important Points to Note:**\n`;
-      docData.specialNotes.forEach((n) => {
-        reply += `• ${n}\n`;
-      });
-      reply += `\nWould you like me to register your admission inquiry now?`;
 
       return NextResponse.json({
         reply,
@@ -1495,78 +1588,74 @@ export async function POST(req: Request) {
 
     // ROUTE 5: FEES & FEE STRUCTURE
     if (isAskingFees) {
-      if (isHindi) {
-        let reply = `💰 **सर्वदा मॉडर्न सेकेंडरी स्कूल — फीस संरचना (Fee Structure):**\n\n`;
-        reply += `हमारा विद्यालय दिल्ली शिक्षा निदेशालय (DOE) एवं CBSE के दिशा-निर्देशों के अनुरूप अत्यंत किफायती एवं पारदर्शी शुल्क संरचना प्रदान करता है:\n\n`;
-        reply += `• **प्री-प्राइमरी (Nursery, LKG, UKG):** बुनियादी विकास, एक्टिविटी-आधारित लर्निंग व स्मार्ट क्लासरूम।\n`;
-        reply += `• **प्राइमरी (Class 1st से 5th):** संपूर्ण शैक्षणिक पाठ्यक्रम, कंप्यूटर लैब व खेलकूद गतिविधियां।\n`;
-        reply += `• **मिडिल व सेकेंडरी (Class 6th से 10th):** CBSE बोर्ड तैयारी, साइंस लैब, डिजिटल स्मार्ट क्लासरूम व एक्स्ट्रा-करिकुलर।\n\n`;
-        reply += `💡 **विशेष रियायतें (Concessions):**\n`;
-        reply += `• सगे भाई/बहन (Sibling Concession) के लिए विशेष छूट उपलब्ध है।\n`;
-        reply += `• मेधावी छात्रों के लिए मेरिट सहायता।\n\n`;
-        if (currentCtx.grade) {
-          reply += `**${currentCtx.grade}** के सटीक शुल्क विवरण के लिए आप विद्यालय कार्यालय आ सकते हैं या अपना नाम व मोबाइल नंबर बताएं ताकि एडमिशन टीम आपको विवरण प्रदान कर सके।`;
-        } else {
-          reply += `सटीक कक्षा-वार शुल्क विवरण के लिए कृपया बताएं कि आप **किस कक्षा** की फीस जानना चाहते हैं?`;
-        }
-
-        return NextResponse.json({
-          reply,
-          sessionContext: currentCtx,
-          suggestedActions: ["आवश्यक दस्तावेज", "एडमिशन इंक्वायरी दर्ज करें", "स्कूल का समय व पता"],
-          executedTools,
-        });
-      }
-
-      let reply = `💰 **Sarvada Modern Secondary School — Fee Structure:**\n\n`;
-      reply += `Our school maintains an affordable and transparent fee structure in full compliance with Directorate of Education (DOE) Delhi guidelines:\n\n`;
-      reply += `• **Pre-Primary (Nursery, LKG, UKG):** Foundation learning, smart classrooms, activities.\n`;
-      reply += `• **Primary (Class 1st to 5th):** Core CBSE curriculum, computer lab, sports & creative arts.\n`;
-      reply += `• **Middle & Secondary (Class 6th to 10th):** Science lab, CBSE board prep, interactive smart boards.\n\n`;
-      reply += `💡 **Concessions & Support:**\n`;
-      reply += `• Sibling concession available for brothers/sisters enrolled concurrently.\n`;
-      reply += `• Academic merit support.\n\n`;
-      if (currentCtx.grade) {
-        reply += `For the exact fee breakdown for **${currentCtx.grade}**, please share your contact number or visit our school accounts counter (Mon–Sat, 8:00 AM – 2:30 PM).`;
-      } else {
-        reply += `Please let me know which **Class** you are inquiring about for the exact breakdown.`;
-      }
+      const reply = pickLang(langMode, {
+        hi:
+          `💰 **सर्वदा मॉडर्न सेकेंडरी स्कूल — फीस संरचना (Fee Structure):**\n\n` +
+          `हमारा विद्यालय दिल्ली शिक्षा निदेशालय (DOE) एवं CBSE के दिशा-निर्देशों के अनुरूप अत्यंत किफायती एवं पारदर्शी शुल्क संरचना प्रदान करता है:\n\n` +
+          `• **प्री-प्राइमरी (Nursery, LKG, UKG):** बुनियादी विकास, एक्टिविटी-आधारित लर्निंग व स्मार्ट क्लासरूम।\n` +
+          `• **प्राइमरी (Class 1st से 5th):** संपूर्ण शैक्षणिक पाठ्यक्रम, कंप्यूटर लैब व खेलकूद गतिविधियां।\n` +
+          `• **मिडिल व सेकेंडरी (Class 6th से 10th):** CBSE बोर्ड तैयारी, साइंस लैब, डिजिटल स्मार्ट क्लासरूम व एक्स्ट्रा-करिकुलर।\n\n` +
+          `💡 **विशेष रियायतें (Concessions):**\n` +
+          `• सगे भाई/बहन (Sibling Concession) के लिए विशेष छूट उपलब्ध है।\n` +
+          `• मेधावी छात्रों के लिए मेरिट सहायता।\n\n` +
+          (currentCtx.grade
+            ? `**${currentCtx.grade}** के सटीक शुल्क विवरण के लिए आप विद्यालय कार्यालय आ सकते हैं या अपना नाम व मोबाइल नंबर बताएं ताकि एडमिशन टीम आपको विवरण प्रदान कर सके।`
+            : `सटीक कक्षा-वार शुल्क विवरण के लिए कृपया बताएं कि आप **किस कक्षा** की फीस जानना चाहते हैं?`),
+        hinglish:
+          `💰 **Sarvada Modern Secondary School — Fee Structure:**\n\n` +
+          `Hamara school DOE Delhi aur CBSE guidelines ke hisaab se transparent aur affordable fee structure follow karta hai:\n\n` +
+          `• **Pre-Primary (Nursery, LKG, UKG):** Foundation learning, activities aur smart classrooms.\n` +
+          `• **Primary (Class 1st to 5th):** Complete CBSE syllabus, computer lab aur sports activities.\n` +
+          `• **Middle & Secondary (Class 6th to 10th):** Science lab, CBSE board preparation aur smart classrooms.\n\n` +
+          `💡 **Special Concessions:**\n` +
+          `• Bhai-behen (Sibling Concession) ke liye special chhoot uplabdh hai.\n` +
+          `• Meritorious students ke liye scholarship support.\n\n` +
+          (currentCtx.grade
+            ? `**${currentCtx.grade}** ke exact fee details ke liye aap school accounts counter (Mon–Sat, 8:00 AM – 2:30 PM) par aa sakte hain ya apna mobile number share karein.`
+            : `Exact class-wise fees jaanne ke liye kripya bataein aap **kis Class** ki fees poochna chahte hain?`),
+        en:
+          `💰 **Sarvada Modern Secondary School — Fee Structure:**\n\n` +
+          `Our school maintains an affordable and transparent fee structure in full compliance with Directorate of Education (DOE) Delhi guidelines:\n\n` +
+          `• **Pre-Primary (Nursery, LKG, UKG):** Foundation learning, smart classrooms, activities.\n` +
+          `• **Primary (Class 1st to 5th):** Core CBSE curriculum, computer lab, sports & creative arts.\n` +
+          `• **Middle & Secondary (Class 6th to 10th):** Science lab, CBSE board prep, interactive smart boards.\n\n` +
+          `💡 **Concessions & Support:**\n` +
+          `• Sibling concession available for brothers/sisters enrolled concurrently.\n` +
+          `• Academic merit support.\n\n` +
+          (currentCtx.grade
+            ? `For the exact fee breakdown for **${currentCtx.grade}**, please share your contact number or visit our school accounts counter (Mon–Sat, 8:00 AM – 2:30 PM).`
+            : `Please let me know which **Class** you are inquiring about for the exact breakdown.`),
+      });
 
       return NextResponse.json({
         reply,
         sessionContext: currentCtx,
-        suggestedActions: ["Required Documents", "Register Inquiry", "Office Timings & Location"],
+        suggestedActions: pickLang(langMode, {
+          hi: ["आवश्यक दस्तावेज", "एडमिशन इंक्वायरी दर्ज करें", "स्कूल का समय व पता"],
+          hinglish: ["Documents Kya Chahiye?", "Admission Register Karein", "School Timing & Address"],
+          en: ["Required Documents", "Register Inquiry", "Office Timings & Location"],
+        }),
         executedTools,
       });
     }
 
     // ROUTE 6: 100-POINT PRE-SCHOOL CRITERIA
     if (isAskingPoints) {
-      if (isHindi) {
-        let reply = `⭐ **प्री-स्कूल एडमिशन के लिए 100-पॉइंट क्राइटेरिया:**\n\n`;
-        POINTS_CRITERIA.forEach((item) => {
-          reply += `• **${item.criterion}:** ${item.points} Points (${item.desc})\n`;
-        });
-        reply += `\nअपना स्कोर जानने के लिए स्कूल से अपने घर की दूरी (KM में) बताएं!`;
-
-        return NextResponse.json({
-          reply,
-          sessionContext: currentCtx,
-          suggestedActions: ["दूरी 0-3 KM (60 Pts)", "भाई/बहन स्कूल में है (20 Pts)", "उम्र पात्रता जांचें"],
-          executedTools,
-        });
-      }
-
-      let reply = `⭐ **Point Criteria for Pre-School Admissions (2027-28 · Total: 100 Points):**\n\n`;
-      POINTS_CRITERIA.forEach((item) => {
-        reply += `• **${item.criterion}:** ${item.points} Points (${item.desc})\n`;
+      const pointsList = POINTS_CRITERIA.map((item) => `• **${item.criterion}:** ${item.points} Points (${item.desc})`).join("\n");
+      const reply = pickLang(langMode, {
+        hi: `⭐ **प्री-स्कूल एडमिशन के लिए 100-पॉइंट क्राइटेरिया:**\n\n${pointsList}\n\nअपना स्कोर जानने के लिए स्कूल से अपने घर की दूरी (KM में) बताएं!`,
+        hinglish: `⭐ **Pre-School Admission ke liye 100-Point Criteria (2027-28):**\n\n${pointsList}\n\nApna score calculate karne ke liye school se ghar ki distance (KM mein) bataein!`,
+        en: `⭐ **Point Criteria for Pre-School Admissions (2027-28 · Total: 100 Points):**\n\n${pointsList}\n\nTell me your distance from the school campus (in KM) to calculate your score!`,
       });
-      reply += `\nTell me your distance from the school campus (in KM) to calculate your score!`;
 
       return NextResponse.json({
         reply,
         sessionContext: currentCtx,
-        suggestedActions: ["Distance 0-3 KM (60 Pts)", "Sibling in School (20 Pts)", "Check Age Eligibility"],
+        suggestedActions: pickLang(langMode, {
+          hi: ["दूरी 0-3 KM (60 Pts)", "भाई/बहन स्कूल में है (20 Pts)", "उम्र पात्रता जांचें"],
+          hinglish: ["Distance 0-3 KM (60 Pts)", "Sibling in School (20 Pts)", "Age Eligibility Check Karein"],
+          en: ["Distance 0-3 KM (60 Pts)", "Sibling in School (20 Pts)", "Check Age Eligibility"],
+        }),
         executedTools,
       });
     }
@@ -1576,39 +1665,32 @@ export async function POST(req: Request) {
       const scheduleRes = getAdmissionSchedule();
       executedTools.push({ name: "getAdmissionSchedule", args: {}, result: scheduleRes });
 
-      if (isHindi) {
-        let reply = `📅 **नर्सरी (Pre-School) एडमिशन शेड्यूल — सत्र ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n`;
-        reply += `• **आयु पात्रता:** 31 मार्च 2027 को 3+ वर्ष (जन्म तिथि **01/04/2023 से 31/03/2024** के बीच)\n`;
-        reply += `• **फॉर्म उपलब्धता व जमा स्थान:** प्राइमरी स्कूल बिल्डिंग, सभी कार्यदिवसों में **प्रातः 9:00 से 11:00 बजे तक** (ऑनलाइन: **www.smsschool.net** या पोर्टल से PDF डाउनलोड करें)\n`;
-        reply += `• **EWS सीटें:** सरकारी मानदंडों (Government Norms) के अनुसार\n\n`;
-        reply += `**महत्वपूर्ण तिथियाँ:**\n`;
-        ADMISSION_SCHEDULE_2027_28.forEach((row) => {
-          reply += `• **${row.particulars}:** ${row.date}\n`;
-        });
-        reply += `\nक्या आप बच्चे की उम्र पात्रता जांचना चाहते हैं या आवश्यक दस्तावेजों की सूची देखना चाहते हैं?`;
-
-        return NextResponse.json({
-          reply,
-          sessionContext: currentCtx,
-          suggestedActions: ["उम्र पात्रता जांचें", "आवश्यक दस्तावेज", "एडमिशन इंक्वायरी दर्ज करें"],
-          executedTools,
-        });
-      }
-
-      let reply = `📅 **Pre-School (Nursery) Admission Schedule — Session ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n`;
-      reply += `• **Age Eligibility:** ${NURSERY_ADMISSION_NOTICE_2027_28.ageCriteria}\n`;
-      reply += `• **Form Collection & Submission:** ${NURSERY_ADMISSION_NOTICE_2027_28.submissionLocation}, ${NURSERY_ADMISSION_NOTICE_2027_28.timings} (Downloadable at **www.smsschool.net**)\n`;
-      reply += `• **EWS Seats:** ${NURSERY_ADMISSION_NOTICE_2027_28.ewsNote}\n\n`;
-      reply += `**General Category Important Dates:**\n`;
-      ADMISSION_SCHEDULE_2027_28.forEach((row) => {
-        reply += `• **${row.particulars}:** ${row.date}\n`;
+      const scheduleList = ADMISSION_SCHEDULE_2027_28.map((row) => `• **${row.particulars}:** ${row.date}`).join("\n");
+      const reply = pickLang(langMode, {
+        hi:
+          `📅 **नर्सरी (Pre-School) एडमिशन शेड्यूल — सत्र ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n` +
+          `• **आयु पात्रता:** 31 मार्च 2027 को 3+ वर्ष (जन्म तिथि **01/04/2023 से 31/03/2024** के बीच)\n` +
+          `• **फॉर्म उपलब्धता व जमा स्थान:** प्राइमरी स्कूल बिल्डिंग, सभी कार्यदिवसों में **प्रातः 9:00 से 11:00 बजे तक** (ऑनलाइन: **www.smsschool.net** या पोर्टल से PDF डाउनलोड करें)\n` +
+          `• **EWS सीटें:** सरकारी मानदंडों (Government Norms) के अनुसार\n\n` +
+          `**महत्वपूर्ण तिथियाँ:**\n${scheduleList}\n\nक्या आप बच्चे की उम्र पात्रता जांचना चाहते हैं या आवश्यक दस्तावेजों की सूची देखना चाहते हैं?`,
+        hinglish:
+          `📅 **Pre-School (Nursery) Admission Schedule — Session ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n` +
+          `• **Age Eligibility:** ${NURSERY_ADMISSION_NOTICE_2027_28.ageCriteria}\n` +
+          `• **Form Availability & Submission:** ${NURSERY_ADMISSION_NOTICE_2027_28.submissionLocation}, ${NURSERY_ADMISSION_NOTICE_2027_28.timings} (Online: **www.smsschool.net**)\n` +
+          `• **EWS Seats:** ${NURSERY_ADMISSION_NOTICE_2027_28.ewsNote}\n\n` +
+          `**Important Dates:**\n${scheduleList}\n\nKya aap bache ki age eligibility check karna chahte hain ya documents ki list dekhna chahte hain?`,
+        en:
+          `📅 **Pre-School (Nursery) Admission Schedule — Session ${NURSERY_ADMISSION_NOTICE_2027_28.session}:**\n\n` +
+          `• **Age Eligibility:** ${NURSERY_ADMISSION_NOTICE_2027_28.ageCriteria}\n` +
+          `• **Form Collection & Submission:** ${NURSERY_ADMISSION_NOTICE_2027_28.submissionLocation}, ${NURSERY_ADMISSION_NOTICE_2027_28.timings} (Downloadable at **www.smsschool.net**)\n` +
+          `• **EWS Seats:** ${NURSERY_ADMISSION_NOTICE_2027_28.ewsNote}\n\n` +
+          `**General Category Important Dates:**\n${scheduleList}\n\nWould you like to check your child's age eligibility or view the required documents checklist?`,
       });
-      reply += `\nWould you like to check your child's age eligibility or view the required documents checklist?`;
 
       return NextResponse.json({
         reply,
         sessionContext: currentCtx,
-        suggestedActions: ["Check Age Eligibility", "Required Documents", "Register Admission Inquiry"],
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
       });
     }
@@ -1621,47 +1703,51 @@ export async function POST(req: Request) {
         const statusRes = await checkApplicationStatus(queryParam);
         if (statusRes.found && statusRes.records) {
           const rec = statusRes.records[0] as any;
-          if (isHindi) {
-            return NextResponse.json({
-              reply:
+          return NextResponse.json({
+            reply: pickLang(langMode, {
+              hi:
                 `📋 **रेफरेंस \`${rec.referenceNumber || queryParam}\` की स्थिति:**\n\n` +
                 `• **छात्र:** ${rec.studentName}\n` +
                 `• **कक्षा:** ${rec.grade}\n` +
                 `• **स्थिति:** **${rec.status || "NEW"}**\n` +
                 `• **रजिस्ट्रेशन दिनांक:** ${rec.createdDate ? new Date(rec.createdDate).toLocaleDateString() : "Recent"}\n\n` +
                 `हमारा एडमिशन विभाग आवेदनों की समीक्षा कर रहा है। आप हमें सीधे **${SCHOOL_INFO.phoneDisplay}** पर भी कॉल कर सकते हैं।`,
-              sessionContext: currentCtx,
-              suggestedActions: ["स्कूल का समय व पता", "एडमिशन फॉर्म डाउनलोड करें"],
-              executedTools,
-            });
-          }
-
-          return NextResponse.json({
-            reply:
-              `📋 **Inquiry Status for \`${rec.referenceNumber || queryParam}\`:**\n\n` +
-              `• **Student:** ${rec.studentName}\n` +
-              `• **Class:** ${rec.grade}\n` +
-              `• **Status:** **${rec.status || "NEW"}**\n` +
-              `• **Date Registered:** ${rec.createdDate ? new Date(rec.createdDate).toLocaleDateString() : "Recent"}\n\n` +
-              `Our admissions team is reviewing applications. You can also call us directly at **${SCHOOL_INFO.phoneDisplay}**.`,
+              hinglish:
+                `📋 **Reference \`${rec.referenceNumber || queryParam}\` ka Status:**\n\n` +
+                `• **Student:** ${rec.studentName}\n` +
+                `• **Class:** ${rec.grade}\n` +
+                `• **Status:** **${rec.status || "NEW"}**\n` +
+                `• **Date Registered:** ${rec.createdDate ? new Date(rec.createdDate).toLocaleDateString() : "Recent"}\n\n` +
+                `Hamari admissions team application review kar rahi hai. Aap directly **${SCHOOL_INFO.phoneDisplay}** par call bhi kar sakte hain.`,
+              en:
+                `📋 **Inquiry Status for \`${rec.referenceNumber || queryParam}\`:**\n\n` +
+                `• **Student:** ${rec.studentName}\n` +
+                `• **Class:** ${rec.grade}\n` +
+                `• **Status:** **${rec.status || "NEW"}**\n` +
+                `• **Date Registered:** ${rec.createdDate ? new Date(rec.createdDate).toLocaleDateString() : "Recent"}\n\n` +
+                `Our admissions team is reviewing applications. You can also call us directly at **${SCHOOL_INFO.phoneDisplay}**.`,
+            }),
             sessionContext: currentCtx,
-            suggestedActions: ["Office Timings & Location", "Download Admission Form"],
+            suggestedActions: generateSuggestedActions(currentCtx),
             executedTools,
           });
         }
       }
       return NextResponse.json({
-        reply: isHindi
-          ? "अपनी एप्लीकेशन का स्टेटस जानने के लिए कृपया अपना **रेफरेंस नंबर** बताएं (जैसे `SMS-ADM-2027-XXXX`)।"
-          : "To check your application status, please provide your **Reference Number** (e.g. `SMS-ADM-2027-XXXX`).",
+        reply: pickLang(langMode, {
+          hi: "अपनी एप्लीकेशन का स्टेटस जानने के लिए कृपया अपना **रेफरेंस नंबर** बताएं (जैसे `SMS-ADM-2027-XXXX`)।",
+          hinglish: "Apni application ka status check karne ke liye kripya apna **Reference Number** bataein (jaise `SMS-ADM-2027-XXXX`).",
+          en: "To check your application status, please provide your **Reference Number** (e.g. `SMS-ADM-2027-XXXX`).",
+        }),
         sessionContext: currentCtx,
-        suggestedActions: isHindi ? ["एडमिशन जानकारी"] : ["Back to Admissions"],
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
       });
     }
 
-    // ROUTE 8: CAMPUS, TIMINGS, CONTACT
+    // ROUTE 8: CAMPUS, SCHOOL TIMINGS, OFFICE HOURS & CONTACT
     if (
+      isAskingContactInfo ||
       lower.includes("time") ||
       lower.includes("timing") ||
       lower.includes("address") ||
@@ -1672,31 +1758,35 @@ export async function POST(req: Request) {
       lower.includes("contact") ||
       lower.includes("phone")
     ) {
-      if (isHindi) {
-        return NextResponse.json({
-          reply:
-            `🏫 **सर्वदा मॉडर्न सेकेंडरी स्कूल**\n\n` +
-            `• **पता:** A/18 गली नं. 1, सुक्कार बाजार, सादतपर एक्सटेंशन, करावल नगर रोड, नई दिल्ली — 110094\n` +
-            `• **कार्यालय समय:** सोमवार से शनिवार, प्रातः 8:00 से दोपहर 2:30 बजे तक\n` +
-            `• **संपर्क नंबर:** +91 99994 39422\n` +
-            `• **CBSE मान्यता संख्या:** स्कूल आईडी 1104340\n\n` +
-            `क्या आप उम्र पात्रता जांचना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं?`,
-          sessionContext: currentCtx,
-          suggestedActions: ["उम्र पात्रता जांचें", "दस्तावेज क्या चाहिए?", "एडमिशन इंक्वायरी दर्ज करें"],
-          executedTools,
-        });
-      }
-
       return NextResponse.json({
-        reply:
-          `🏫 **Sarvada Modern Secondary School**\n\n` +
-          `• **Address:** A/18 Gali No. 1, Sukkar Bazar, Sadatpur Extn., Karawal Nagar Road, New Delhi — 110094\n` +
-          `• **Office Timings:** Monday to Saturday, 8:00 AM – 2:30 PM\n` +
-          `• **Contact Number:** +91 99994 39422\n` +
-          `• **CBSE Affiliation:** School ID 1104340\n\n` +
-          `Would you like to check age eligibility or register for admission?`,
+        reply: pickLang(langMode, {
+          hi:
+            `🏫 **सर्वदा मॉडर्न सेकेंडरी स्कूल**\n\n` +
+            `• **स्कूल का समय (School Timings):** सोमवार से शनिवार, **प्रातः 7:30 से दोपहर 1:30 बजे तक**\n` +
+            `• **कार्यालय व एडमिशन डेस्क:** सोमवार से शनिवार, प्रातः 8:00 से दोपहर 2:30 बजे तक (नर्सरी फॉर्म: प्रातः 9:00 – 11:00 बजे)\n` +
+            `• **पता:** ${SCHOOL_INFO.address}\n` +
+            `• **संपर्क नंबर:** ${SCHOOL_INFO.phoneDisplay}\n` +
+            `• **CBSE मान्यता संख्या:** स्कूल आईडी ${SCHOOL_INFO.schoolId}\n\n` +
+            `क्या आप उम्र पात्रता जांचना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं?`,
+          hinglish:
+            `🏫 **Sarvada Modern Secondary School**\n\n` +
+            `• **School Timings:** Monday to Saturday, **7:30 AM – 1:30 PM**\n` +
+            `• **Office & Admission Desk:** ${SCHOOL_INFO.officeHours}\n` +
+            `• **Address:** ${SCHOOL_INFO.address}\n` +
+            `• **Contact Number:** ${SCHOOL_INFO.phoneDisplay}\n` +
+            `• **CBSE Affiliation:** School ID ${SCHOOL_INFO.schoolId}\n\n` +
+            `Kya aap age eligibility check karna chahte hain ya admission inquiry register karna chahte hain?`,
+          en:
+            `🏫 **Sarvada Modern Secondary School**\n\n` +
+            `• **School Timings:** **${SCHOOL_INFO.schoolTimings}**\n` +
+            `• **Office & Admission Desk:** ${SCHOOL_INFO.officeHours}\n` +
+            `• **Address:** ${SCHOOL_INFO.address}\n` +
+            `• **Contact Number:** ${SCHOOL_INFO.phoneDisplay}\n` +
+            `• **CBSE Affiliation:** School ID ${SCHOOL_INFO.schoolId}\n\n` +
+            `Would you like to check age eligibility or register for admission?`,
+        }),
         sessionContext: currentCtx,
-        suggestedActions: ["Check Age Eligibility", "What documents are required?", "Register Admission Inquiry"],
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
       });
     }
@@ -1705,69 +1795,87 @@ export async function POST(req: Request) {
     if (currentCtx.grade || currentCtx.studentName || currentCtx.phone || currentCtx.parentName || currentCtx.fatherName) {
       currentCtx.stage = "COLLECTING_DETAILS";
 
-      if (isHindi) {
-        let ack = `नमस्ते! 🙏 **सर्वदा मॉडर्न सेकेंडरी स्कूल** में `;
-        if (currentCtx.grade) ack += `**${currentCtx.grade}** `;
-        if (currentCtx.studentName) ack += `छात्र **${currentCtx.studentName}** `;
-        ack += `के एडमिशन संदर्भ में:\n\n`;
-
-        if (!currentCtx.studentName) {
-          ack += `कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** बताएं:`;
-        } else if (!currentCtx.parentName && !currentCtx.fatherName) {
-          ack += `कृपया **पिता या माता का नाम (Father's or Mother's Name)** बताएं:`;
-        } else if (!currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid) {
-          ack += `कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`;
-        } else {
-          ack += `क्या आप फॉर्म सबमिट कर अपना एडमिशन रेफरेंस नंबर जारी करवाना चाहते हैं?`;
-        }
-
-        return NextResponse.json({
-          reply: ack,
-          sessionContext: currentCtx,
-          suggestedActions: generateSuggestedActions(currentCtx),
-          executedTools,
-        });
-      }
-
-      let ack = `Namaste! 🙏 Regarding admission `;
-      if (currentCtx.grade) ack += `for **${currentCtx.grade}** `;
-      if (currentCtx.studentName) ack += `for student **${currentCtx.studentName}** `;
-      ack += `at **Sarvada Modern Secondary School**:\n\n`;
-
-      if (!currentCtx.studentName) {
-        ack += `Please type the **Student's Full Name** below:`;
-      } else if (!currentCtx.parentName && !currentCtx.fatherName) {
-        ack += `Please type the **Father's or Mother's Full Name** below:`;
-      } else if (!currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid) {
-        ack += `Please enter a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 below:`;
-      } else {
-        ack += `Would you like to finalize and submit your admission registration?`;
-      }
+      const ackReply = pickLang(langMode, {
+        hi:
+          `नमस्ते! 🙏 **सर्वदा मॉडर्न सेकेंडरी स्कूल** में ` +
+          (currentCtx.grade ? `**${currentCtx.grade}** ` : "") +
+          (currentCtx.studentName ? `छात्र **${currentCtx.studentName}** ` : "") +
+          `के एडमिशन संदर्भ में:\n\n` +
+          (!currentCtx.studentName
+            ? `कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** बताएं:`
+            : !currentCtx.parentName && !currentCtx.fatherName
+              ? `कृपया **पिता या माता का नाम (Father's or Mother's Name)** बताएं:`
+              : !currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid
+                ? `कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`
+                : `क्या आप फॉर्म सबमिट कर अपना एडमिशन रेफरेंस नंबर जारी करवाना चाहते हैं?`),
+        hinglish:
+          `Namaste! 🙏 **Sarvada Modern Secondary School** mein ` +
+          (currentCtx.grade ? `**${currentCtx.grade}** ` : "") +
+          (currentCtx.studentName ? `student **${currentCtx.studentName}** ` : "") +
+          `ke admission ke liye:\n\n` +
+          (!currentCtx.studentName
+            ? `Kripya **Student ka Full Name** neeche type karein:`
+            : !currentCtx.parentName && !currentCtx.fatherName
+              ? `Kripya **Father ya Mother ka Full Name** neeche type karein:`
+              : !currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid
+                ? `Kripya apna **10-digit valid Indian Mobile Number** enter karein (6, 7, 8 ya 9 se shuru):`
+                : `Kya aap apna admission form submit karke Reference Number generate karna chahte hain?`),
+        en:
+          `Namaste! 🙏 Regarding admission ` +
+          (currentCtx.grade ? `for **${currentCtx.grade}** ` : "") +
+          (currentCtx.studentName ? `for student **${currentCtx.studentName}** ` : "") +
+          `at **Sarvada Modern Secondary School**:\n\n` +
+          (!currentCtx.studentName
+            ? `Please type the **Student's Full Name** below:`
+            : !currentCtx.parentName && !currentCtx.fatherName
+              ? `Please type the **Father's or Mother's Full Name** below:`
+              : !currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid
+                ? `Please enter a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 below:`
+                : `Would you like to finalize and submit your admission registration?`),
+      });
 
       return NextResponse.json({
-        reply: ack,
+        reply: ackReply,
         sessionContext: currentCtx,
         suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
       });
     }
 
-    // DEFAULT ROUTE: CLEAN & WELCOMING (BILINGUAL) — ONLY WHEN CONTEXT IS COMPLETELY EMPTY
-    if (isHindi) {
-      return NextResponse.json({
-        reply:
-          `नमस्ते! 🙏 **सर्वदा मॉडर्न सेकेंडरी स्कूल** (CBSE 1104340) में आपका स्वागत है।\n\n` +
-          `मैं आपका **AI एडमिशन काउंसलर** हूँ। आप अपने बच्चे के लिए किस **कक्षा (Class)** में दाखिला लेना चाहते हैं या उनकी **जन्मतिथि (DOB)** बताएं ताकि मैं तुरंत पूरी सहायता कर सकूँ!`,
-        sessionContext: currentCtx,
-        suggestedActions: ["उम्र पात्रता जांचें", "आवश्यक दस्तावेज", "स्कूल का समय व पता"],
-        executedTools,
-      });
-    }
+    // DEFAULT ROUTE: CLEAN & WELCOMING — NEVER REPEAT WELCOME ON FOLLOW-UP TURNS
+    const isFollowUpTurn = Array.isArray(history) && history.length >= 2;
+    const defaultReply = isFollowUpTurn
+      ? pickLang(langMode, {
+          hi:
+            `कृपया स्पष्ट बताएं कि मैं आपकी किस प्रकार सहायता करूँ?\n\n` +
+            `• **नया दाखिला (Admission):** **कक्षा (Class)** बताएं (जैसे \`Nursery\`, \`LKG\`, \`Class 1st\`, \`Class 6th\`)\n` +
+            `• **उम्र पात्रता जांच:** बच्चे की **जन्मतिथि (DOB)** \`DD-MM-YYYY\` में लिखें (जैसे \`15-05-2022\`)\n` +
+            `• या नीचे दिए विकल्पों में से चुनें:`,
+          hinglish:
+            `Main aapki kaise madad karoon? Kripya neeche mein se ek bataein:\n\n` +
+            `• **New Admission ke liye:** Aap **kis Class** mein admission chahte hain? (jaise \`Nursery\`, \`LKG\`, \`Class 1st\`, \`Class 6th\`)\n` +
+            `• **Age Check ke liye:** Bache ki sahi **Date of Birth (DOB)** \`DD-MM-YYYY\` format mein likhein (jaise \`15-05-2022\`)\n` +
+            `• Ya neeche diye buttons mein se select karein:`,
+          en:
+            `How would you like to proceed? Please share one of the following:\n\n` +
+            `• **Start Admission Registration:** Tell me which **Class** you want (e.g. \`Nursery\`, \`LKG\`, \`Class 1st\`, \`Class 6th\`)\n` +
+            `• **Check Age Eligibility:** Enter your child's **Date of Birth (DOB)** in \`DD-MM-YYYY\` format (e.g. \`15-05-2022\`)\n` +
+            `• Or choose one of the quick options below:`,
+        })
+      : pickLang(langMode, {
+          hi:
+            `नमस्ते! 🙏 **सर्वदा मॉडर्न सेकेंडरी स्कूल** (CBSE 1104340) में आपका स्वागत है।\n\n` +
+            `मैं आपका **AI एडमिशन काउंसलर** हूँ। आप अपने बच्चे के लिए किस **कक्षा (Class)** में दाखिला लेना चाहते हैं या उनकी **जन्मतिथि (DOB)** बताएं ताकि मैं तुरंत पूरी सहायता कर सकूँ!`,
+          hinglish:
+            `Namaste! 🙏 **Sarvada Modern Secondary School** (CBSE 1104340) mein aapka swagat hai.\n\n` +
+            `Main aapka **AI Admission Counselor** hoon. Aap apne bache ke liye kis **Class** mein admission karwana chahte hain ya unki **Date of Birth (DOB)** \`DD-MM-YYYY\` mein bataein taaki main turant madad kar sakoon!`,
+          en:
+            `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School**.\n\n` +
+            `How can I help you today? Please tell me which **Class** you are interested in or share your child's **Date of Birth** to get started.`,
+        });
 
     return NextResponse.json({
-      reply:
-        `Namaste! 🙏 Welcome to **Sarvada Modern Secondary School**.\n\n` +
-        `How can I help you today? Please tell me which **Class** you are interested in or share your child's **Date of Birth** to get started.`,
+      reply: defaultReply,
       sessionContext: currentCtx,
       suggestedActions: generateSuggestedActions(currentCtx),
       executedTools,

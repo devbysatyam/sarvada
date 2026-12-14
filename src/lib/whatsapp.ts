@@ -155,7 +155,7 @@ export function generateLeadMessage(
       return (
         `Namaste ${parent} ji! 🙏\n\n` +
         `Thank you for inquiring about admission for *${student}* (*${grade}*) at *Sarvada Modern Secondary School*.\n\n` +
-        `🕒 School Timings: 8:00 AM to 1:40 PM\n` +
+        `🕒 School Timings: 7:30 AM to 1:30 PM (Monday to Saturday)\n` +
         `🚌 Safe Van & Transport Facility: Available across Sadatpur, Karawal Nagar, Khajuri, Sonia Vihar, Bhajanpura, and nearby areas.\n` +
         `💻 Digital Smart Classes, Composite Science Lab, Sports Ground & CBSE Curriculum.\n\n` +
         `Kindly visit the school counter or call +91 99994 39422 for fee installment options and scholarship assistance.`

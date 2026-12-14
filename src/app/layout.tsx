@@ -124,8 +124,8 @@ const jsonLdSchool = {
   openingHoursSpecification: {
     "@type": "OpeningHoursSpecification",
     dayOfWeek: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"],
-    opens: "08:00",
-    closes: "14:30",
+    opens: "07:30",
+    closes: "13:30",
   },
   foundingDate: "1972",
   numberOfStudents: "1500+",

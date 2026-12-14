@@ -405,6 +405,12 @@ export default function ContactPage() {
               </li>
               <li className="flex gap-4">
                 <span className="material-symbols-outlined text-primary text-[20px]">schedule</span>
+                <span>
+                  School Timings: <strong className="text-primary">7:30 AM - 1:30 PM</strong> (Mon-Sat)
+                </span>
+              </li>
+              <li className="flex gap-4">
+                <span className="material-symbols-outlined text-primary text-[20px]">badge</span>
                 <span>Office Hours: 8:30 AM - 1:30 PM (Mon-Sat)</span>
               </li>
             </ul>
