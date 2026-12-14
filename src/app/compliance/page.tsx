@@ -50,7 +50,7 @@ export default function CompliancePage() {
                   { l: "School Name", v: "Sarvada Modern School" },
                   { l: "Affiliation No.", v: "2730164" },
                   { l: "School Code", v: "07030327105" },
-                  { l: "Principal", v: "Sh. Rakesh Kapoor" },
+                  { l: "Principal", v: "Sh. Rakesh kr. Kapoor" },
                   { l: "Address", v: "A/18 Gali no. 1 sukkar Bazar, Sadatpur, Karawal Nagar, Delhi 110090" }
                 ].map((item, i) => (
                   <div key={i} className="border-b border-surface-variant/30 pb-2">

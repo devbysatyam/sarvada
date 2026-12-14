@@ -2,7 +2,7 @@ import { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "About Us | Our Heritage & Leadership | 54 Years of Excellence",
-  description: "Discover the 54-year legacy of Sarvada Modern School, established in 1972 in Karawal Nagar, Delhi. Managed by Sarvada Shiksha Samiti under the leadership of Sh. Rakesh Kapoor, offering CBSE-affiliated education with a commitment to holistic student development.",
+  description: "Discover the 54-year legacy of Sarvada Modern School, established in 1972 in Karawal Nagar, Delhi. Managed by Sarvada Shiksha Samiti under the leadership of Sh. Rakesh kr. Kapoor, offering CBSE-affiliated education with a commitment to holistic student development.",
   keywords: ["Sarvada Modern School history", "school principal Karawal Nagar", "CBSE school legacy Delhi", "Sarvada Shiksha Samiti", "best school North East Delhi"],
   alternates: { canonical: "/about" },
   openGraph: {
@@ -111,7 +111,7 @@ export default function AboutPage() {
                 <blockquote className="font-body-lg text-on-surface-variant italic leading-relaxed mb-6">
                   &quot;I behold with immense pleasure and satisfaction on the progress of Sarvada Modern Secondary School, which has made in 54 years of span since its inception.&quot;
                 </blockquote>
-                <p className="font-label-caps text-secondary font-bold tracking-widest">Sh. Rakesh Kapoor · Principal</p>
+                <p className="font-label-caps text-secondary font-bold tracking-widest">Sh. Rakesh kr. Kapoor · Principal</p>
               </div>
             </div>
             {/* Founder */}
