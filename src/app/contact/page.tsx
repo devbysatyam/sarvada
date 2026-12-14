@@ -10,6 +10,7 @@ import {
   validateMessage,
   validateSubject,
 } from "@/lib/validation";
+import { SCHOOL_LOCATION } from "@/lib/location";
 
 type ContactField = "name" | "phone" | "email" | "subject" | "message";
 
@@ -371,6 +372,24 @@ export default function ContactPage() {
                     near by Sarvada Modern sec. School,<br />
                     Sadatpur, Karawal Nagar, New Delhi, Delhi 110090
                   </p>
+                  <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">
+                    <a
+                      href="#find-us-here"
+                      className="inline-flex items-center gap-1 text-secondary font-medium hover:underline"
+                    >
+                      <span>View Campus Map</span>
+                      <span className="material-symbols-outlined text-[15px]">arrow_downward</span>
+                    </a>
+                    <a
+                      href={SCHOOL_LOCATION.shareUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-on-primary/80 hover:text-on-primary hover:underline"
+                    >
+                      <span>Open in Google Maps</span>
+                      <span className="material-symbols-outlined text-[15px]">open_in_new</span>
+                    </a>
+                  </div>
                 </div>
               </div>
             </div>
@@ -394,13 +413,94 @@ export default function ContactPage() {
         </div>
       </section>
 
-      {/* Map Section */}
-      <section className="max-w-container-max mx-auto w-full mb-16 h-[450px] bg-surface-container border border-surface-variant overflow-hidden group">
-        <img
-          alt="Map View"
-          className="w-full h-full object-cover grayscale opacity-40 group-hover:opacity-60 transition-opacity duration-700"
-          src="https://images.unsplash.com/photo-1524661135-423995f22d0b?q=80&w=2074&auto=format&fit=crop"
-        />
+      {/* Find Us Here — Interactive Google Map Section */}
+      <section
+        id="find-us-here"
+        aria-labelledby="find-us-here-heading"
+        className="max-w-container-max mx-auto w-full mb-16 pt-4 flex flex-col gap-8"
+      >
+        {/* Centered Editorial Heading & Subtitle matching reference aesthetic */}
+        <div className="max-w-2xl mx-auto text-center space-y-3">
+          <h2
+            id="find-us-here-heading"
+            className="font-headline-md md:font-display-lg text-[36px] md:text-[52px] text-primary leading-tight tracking-tight"
+          >
+            Find Us Here
+          </h2>
+          <p className="font-body-md text-on-surface-variant leading-relaxed">
+            Located at A/18 Gali no. 1, Sukkar Bazar in Sadatpur, Karawal Nagar, our campus is easily accessible via Karawal Nagar Main Road and Main Nala Road. Use the interactive map to locate our gate, nearby landmarks, and turn-by-turn directions.
+          </p>
+        </div>
+
+        {/* Rounded Map Card */}
+        <div className="relative w-full h-[420px] md:h-[460px] rounded-2xl overflow-hidden bg-surface-container-lowest border border-surface-variant shadow-md">
+          {/* Floating Open in Maps & Directions Controls */}
+          <div className="absolute top-3.5 right-3.5 z-10 flex items-center gap-2">
+            <a
+              href={SCHOOL_LOCATION.shareUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 bg-white/95 hover:bg-white text-[#1a73e8] font-medium text-xs px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg shadow-md border border-slate-200/90 transition-all hover:shadow-lg"
+            >
+              <span>Open in Maps</span>
+              <span className="material-symbols-outlined text-[15px]">open_in_new</span>
+            </a>
+            <a
+              href={SCHOOL_LOCATION.directionsUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 bg-[#1a73e8] hover:bg-[#1557b0] text-white font-medium text-xs px-3 sm:px-3.5 py-1.5 sm:py-2 rounded-lg shadow-md transition-all hover:shadow-lg"
+            >
+              <span className="material-symbols-outlined text-[15px]">directions</span>
+              <span>Directions</span>
+            </a>
+          </div>
+
+          <iframe
+            title="Sarvada Modern Secondary School Location Map — A/18 Gali no. 1 Sukkar Bazar, Sadatpur, Karawal Nagar, New Delhi 110090"
+            src={SCHOOL_LOCATION.embedUrl}
+            className="w-full h-full border-0"
+            loading="lazy"
+            allowFullScreen
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
+        </div>
+
+        {/* Verified Campus Pin & Nearby Landmark Markings */}
+        <div className="bg-surface-container-lowest border border-surface-variant rounded-xl px-6 py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4 shadow-xs">
+          <div className="flex items-start gap-3">
+            <span className="material-symbols-outlined text-secondary text-[22px] mt-0.5 flex-shrink-0">
+              location_on
+            </span>
+            <div className="space-y-1">
+              <p className="font-body-sm font-semibold text-primary">
+                {SCHOOL_LOCATION.placeTitle} · {SCHOOL_LOCATION.fullAddress}
+              </p>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                <span className="font-label-caps text-[10px] uppercase tracking-wider text-on-surface-variant/80">
+                  Nearby Landmarks &amp; Roads:
+                </span>
+                {SCHOOL_LOCATION.nearbyRoadsAndLandmarks.map((landmark) => (
+                  <span
+                    key={landmark}
+                    className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-surface-container text-primary/90 border border-surface-variant/70 text-[11px]"
+                  >
+                    {landmark}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs text-on-surface-variant flex-shrink-0">
+            <span className="font-mono bg-surface-container px-2.5 py-1 rounded border border-surface-variant/70 text-[11px] text-primary">
+              {SCHOOL_LOCATION.coordsLabel}
+            </span>
+            <span className="font-mono bg-surface-container px-2.5 py-1 rounded border border-surface-variant/70 text-[11px] text-primary">
+              Plus Code: {SCHOOL_LOCATION.plusCode}
+            </span>
+          </div>
+        </div>
       </section>
     </main>
   );

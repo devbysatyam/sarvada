@@ -3,6 +3,7 @@ import "./globals.css";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import FloatingContact from "@/components/FloatingContact";
+import { SCHOOL_LOCATION } from "@/lib/location";
 
 // Robust CSS font variables that build offline and in CI without blocking on Google Fonts network downloads
 const dmSans = { variable: "--font-dm-sans" };
@@ -114,9 +115,10 @@ const jsonLdSchool = {
   },
   geo: {
     "@type": "GeoCoordinates",
-    latitude: "28.7180",
-    longitude: "77.2680",
+    latitude: SCHOOL_LOCATION.latitude,
+    longitude: SCHOOL_LOCATION.longitude,
   },
+  hasMap: SCHOOL_LOCATION.shareUrl,
   telephone: "+91-9999439422",
   email: "info@sarvadamodernschool.com",
   openingHoursSpecification: {

@@ -7,6 +7,7 @@ import {
   JourneyStage,
 } from "@/lib/admission-knowledge";
 import { getLanguageProfile } from "@/lib/language-detect";
+import { SCHOOL_LOCATION } from "@/lib/location";
 
 interface Message {
   id: string;
@@ -824,7 +825,7 @@ export default function AdmissionChatbot({
                         Form (PDF)
                       </a>
                       <a
-                        href="https://maps.google.com/?q=Sarvada+Modern+Secondary+School+Sadatpur+Karawal+Nagar+Delhi"
+                        href={SCHOOL_LOCATION.directionsUrl}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="py-1.5 px-2 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-medium text-slate-700 flex items-center justify-center gap-1 transition-colors shadow-2xs"
