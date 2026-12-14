@@ -2,11 +2,18 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { subscribePublicAdmissionSettings } from "@/lib/public-firestore";
+import { subscribePublicAdmissionSettings, subscribePublicCollection } from "@/lib/public-firestore";
 import {
   AGE_ELIGIBILITY_CHART_2027_28,
   POINTS_CRITERIA,
 } from "@/lib/admission-knowledge";
+import {
+  formatPublicDate,
+  getNewsExcerpt,
+  normalizeNewsItem,
+  sortNewsItems,
+  type PublicNewsItem,
+} from "@/lib/public-content";
 
 export default function Home() {
   const [admissionSettings, setAdmissionSettings] = useState({
@@ -17,6 +24,7 @@ export default function Home() {
     isActive: true
   });
   const [loading, setLoading] = useState(true);
+  const [latestNews, setLatestNews] = useState<PublicNewsItem[]>([]);
   const [currentPhilImage, setCurrentPhilImage] = useState(0);
 
   const philosophyImages = [
@@ -34,7 +42,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    return subscribePublicAdmissionSettings(
+    const unsubSettings = subscribePublicAdmissionSettings(
       (data) => {
         setAdmissionSettings((prev) => ({
           ...prev,
@@ -43,6 +51,21 @@ export default function Home() {
       },
       () => setLoading(false)
     );
+
+    const unsubNews = subscribePublicCollection<PublicNewsItem>({
+      collectionName: "news",
+      resourceKey: "news",
+      transform: (rows) =>
+        sortNewsItems(
+          rows.map((r) => normalizeNewsItem(r as unknown as Record<string, unknown>))
+        ).slice(0, 3),
+      onData: (items) => setLatestNews(items),
+    });
+
+    return () => {
+      unsubSettings();
+      unsubNews();
+    };
   }, []);
 
   return (
@@ -266,7 +289,87 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Section 6: Infrastructure */}
+      {/* Section 6: Latest News & Updates */}
+      {latestNews.length > 0 && (
+        <section className="py-section-padding px-margin-mobile md:px-margin-desktop bg-surface-container-low border-t border-outline-variant/30">
+          <div className="max-w-container-max mx-auto">
+            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-14">
+              <div>
+                <span className="font-label-caps text-secondary uppercase tracking-[0.2em] mb-4 block">
+                  Campus Bulletin
+                </span>
+                <h2 className="font-display-md text-primary leading-tight uppercase">
+                  Latest News &amp; Updates
+                </h2>
+              </div>
+              <Link
+                href="/news"
+                className="inline-flex items-center gap-2 font-label-caps text-xs uppercase tracking-widest text-primary border-b border-primary pb-1 hover:text-secondary hover:border-secondary transition-colors w-max"
+              >
+                <span>View All Updates</span>
+                <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+              {latestNews.map((item) => (
+                <Link
+                  key={item.id}
+                  href={`/news/${item.id}`}
+                  className="group flex flex-col bg-surface-container-lowest border border-surface-variant hover:border-primary hover:shadow-lg transition-all shadow-sm overflow-hidden"
+                >
+                  {item.imageUrl && (
+                    <div className="w-full h-48 bg-surface-container overflow-hidden">
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      />
+                    </div>
+                  )}
+                  <div className="p-7 flex-1 flex flex-col justify-between gap-5">
+                    <div>
+                      <div className="flex items-center gap-2.5 flex-wrap mb-4">
+                        {item.isPinned && (
+                          <span className="font-label-caps text-[9px] text-primary uppercase tracking-widest border border-primary/30 px-2 py-0.5 inline-flex items-center gap-1">
+                            <span className="material-symbols-outlined text-[12px]">push_pin</span>
+                            Pinned
+                          </span>
+                        )}
+                        <span className="font-label-caps text-[10px] text-secondary uppercase tracking-widest border border-secondary/30 px-2 py-0.5">
+                          {item.category}
+                        </span>
+                        <span className="font-body-sm text-[11px] text-on-surface-variant">
+                          {formatPublicDate(item.createdAt || item.updatedAt)}
+                        </span>
+                      </div>
+                      <h3 className="font-headline-sm text-primary mb-3 group-hover:text-secondary transition-colors uppercase leading-snug">
+                        {item.title}
+                      </h3>
+                      <p className="font-body-sm text-on-surface-variant leading-relaxed line-clamp-3">
+                        {getNewsExcerpt(item, 140)}
+                      </p>
+                    </div>
+                    <div className="pt-4 border-t border-surface-variant/40 flex items-center justify-between text-xs">
+                      <span className="text-on-surface-variant">
+                        {item.eventDate ? item.eventDate : "School Announcement"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-label-caps text-[10px] uppercase tracking-widest text-secondary group-hover:text-primary font-bold">
+                        Read Details
+                        <span className="material-symbols-outlined text-[15px] group-hover:translate-x-1 transition-transform">
+                          arrow_forward
+                        </span>
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Section 7: Infrastructure */}
       <section className="py-section-padding px-margin-mobile md:px-margin-desktop">
         <div className="max-w-container-max mx-auto">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-16 items-center">

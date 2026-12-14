@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, lazy, Suspense } from "react";
+import Link from "next/link";
 import {
   collection,
   addDoc,
@@ -13,18 +14,24 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { formatPublicDate } from "@/lib/public-content";
 
 const RichTextEditor = lazy(() => import("@/components/RichTextEditor"));
 
 interface EventItem {
   id: string;
   title: string;
+  summary?: string;
   description: string;
   eventDate: string;
+  eventTime?: string;
+  eventVenue?: string;
   category: string;
   imageUrl?: string;
+  attachmentUrl?: string;
+  attachmentLabel?: string;
   isPinned?: boolean;
-  createdAt: any;
+  createdAt?: unknown;
 }
 
 const CATEGORIES = [
@@ -38,10 +45,15 @@ export default function NewsAdmin() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: "",
+    summary: "",
     description: "",
     eventDate: "",
+    eventTime: "",
+    eventVenue: "",
     category: "School News",
     imageUrl: "",
+    attachmentUrl: "",
+    attachmentLabel: "",
     isPinned: false,
   });
   const [loading, setLoading] = useState(true);
@@ -63,7 +75,19 @@ export default function NewsAdmin() {
 
   const openCreate = () => {
     setEditingId(null);
-    setForm({ title: "", description: "", eventDate: "", category: "School News", imageUrl: "", isPinned: false });
+    setForm({
+      title: "",
+      summary: "",
+      description: "",
+      eventDate: "",
+      eventTime: "",
+      eventVenue: "",
+      category: "School News",
+      imageUrl: "",
+      attachmentUrl: "",
+      attachmentLabel: "",
+      isPinned: false,
+    });
     setPreviewMode(false);
     setIsEditorOpen(true);
   };
@@ -72,10 +96,15 @@ export default function NewsAdmin() {
     setEditingId(event.id);
     setForm({
       title: event.title,
+      summary: event.summary || "",
       description: event.description,
       eventDate: event.eventDate || "",
+      eventTime: event.eventTime || "",
+      eventVenue: event.eventVenue || "",
       category: event.category,
       imageUrl: event.imageUrl || "",
+      attachmentUrl: event.attachmentUrl || "",
+      attachmentLabel: event.attachmentLabel || "",
       isPinned: event.isPinned || false,
     });
     setPreviewMode(false);
@@ -167,14 +196,23 @@ export default function NewsAdmin() {
         <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
           {/* Main Content Editor */}
           <div className="lg:col-span-3 space-y-6">
-            {/* Title Input */}
-            <input
-              type="text"
-              value={form.title}
-              onChange={(e) => setForm({ ...form, title: e.target.value })}
-              placeholder="Story Headline..."
-              className="w-full px-0 py-4 bg-transparent border-0 border-b-2 border-surface-variant focus:border-primary outline-none font-headline-sm text-primary text-2xl uppercase tracking-wider placeholder:text-on-surface-variant/30"
-            />
+            <div className="space-y-4">
+              {/* Title Input */}
+              <input
+                type="text"
+                value={form.title}
+                onChange={(e) => setForm({ ...form, title: e.target.value })}
+                placeholder="Story Headline..."
+                className="w-full px-0 py-4 bg-transparent border-0 border-b-2 border-surface-variant focus:border-primary outline-none font-headline-sm text-primary text-2xl uppercase tracking-wider placeholder:text-on-surface-variant/30"
+              />
+              <input
+                type="text"
+                value={form.summary}
+                onChange={(e) => setForm({ ...form, summary: e.target.value })}
+                placeholder="Short Summary / Card Excerpt (optional, shown on cards and share previews)..."
+                className="w-full px-3 py-2.5 bg-surface-container-lowest border border-surface-variant focus:border-primary outline-none font-body-sm text-sm text-on-surface"
+              />
+            </div>
 
             {previewMode ? (
               /* Preview Mode */
@@ -235,9 +273,55 @@ export default function NewsAdmin() {
                   value={form.eventDate}
                   onChange={(e) => setForm({ ...form, eventDate: e.target.value })}
                   className="w-full px-3 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all text-sm"
-                  placeholder="e.g., Jun 15, 2026"
+                  placeholder="e.g., Dec 20, 2026"
                 />
               </div>
+
+              <div className="space-y-2">
+                <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">Time (Optional)</label>
+                <input
+                  type="text"
+                  value={form.eventTime}
+                  onChange={(e) => setForm({ ...form, eventTime: e.target.value })}
+                  className="w-full px-3 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all text-sm"
+                  placeholder="e.g., 9:00 AM – 12:00 PM"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">Venue / Wing (Optional)</label>
+                <input
+                  type="text"
+                  value={form.eventVenue}
+                  onChange={(e) => setForm({ ...form, eventVenue: e.target.value })}
+                  className="w-full px-3 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all text-sm"
+                  placeholder="e.g., Primary Building / Campus Hall"
+                />
+              </div>
+
+              <div className="space-y-2">
+                <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">Attachment / Circular PDF URL (Optional)</label>
+                <input
+                  type="url"
+                  value={form.attachmentUrl}
+                  onChange={(e) => setForm({ ...form, attachmentUrl: e.target.value })}
+                  className="w-full px-3 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all text-sm"
+                  placeholder="https://... or /circular.pdf"
+                />
+              </div>
+
+              {form.attachmentUrl && (
+                <div className="space-y-2">
+                  <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">Attachment Button Label</label>
+                  <input
+                    type="text"
+                    value={form.attachmentLabel}
+                    onChange={(e) => setForm({ ...form, attachmentLabel: e.target.value })}
+                    className="w-full px-3 py-3 bg-surface-container border border-surface-variant focus:border-primary outline-none font-body-sm transition-all text-sm"
+                    placeholder="e.g., Download Event Schedule (PDF)"
+                  />
+                </div>
+              )}
 
               <div className="space-y-2">
                 <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-widest">Feature Image URL</label>
@@ -348,7 +432,7 @@ export default function NewsAdmin() {
                   )}
                   <span className="font-label-caps text-[10px] text-secondary uppercase tracking-widest border border-secondary/20 px-2 py-0.5">{event.category}</span>
                   <span className="font-body-sm text-on-surface-variant text-[10px] uppercase tracking-widest">
-                    {event.eventDate || (event.createdAt?.toDate ? event.createdAt.toDate().toLocaleDateString() : "Recent")}
+                    {event.eventDate || formatPublicDate(event.createdAt, { month: "short", day: "numeric", year: "numeric" }, "Recent")}
                   </span>
                 </div>
                 <h4 className="font-headline-sm text-primary mb-1 group-hover:text-secondary transition-colors uppercase leading-tight text-lg">{event.title}</h4>
@@ -358,6 +442,9 @@ export default function NewsAdmin() {
                 />
               </div>
               <div className="flex md:flex-col gap-2 shrink-0">
+                <Link href={`/news/${event.id}`} target="_blank" title="View Live Story" className="text-on-surface-variant hover:text-primary transition-colors p-2 border border-surface-variant hover:bg-surface-container flex items-center justify-center">
+                  <span className="material-symbols-outlined text-[18px]">open_in_new</span>
+                </Link>
                 <button onClick={() => openEdit(event)} title="Edit Story" className="text-on-surface-variant hover:text-primary transition-colors p-2 border border-surface-variant hover:bg-surface-container">
                   <span className="material-symbols-outlined text-[18px]">edit</span>
                 </button>

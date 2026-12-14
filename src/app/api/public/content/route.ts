@@ -3,6 +3,7 @@ import { fetchFirestoreCollection, fetchFirestoreDocument } from "@/lib/firebase
 import {
   filterAndSortNotices,
   isValidPublicResourceKey,
+  normalizeNewsItem,
   projectPublicAdmissionSettings,
   sortByTimestampAsc,
   sortByTimestampDesc,
@@ -16,7 +17,7 @@ async function loadPublicResource(key: PublicResourceKey): Promise<unknown> {
   switch (key) {
     case "news": {
       const rows = await fetchFirestoreCollection("news");
-      return sortNewsItems(rows);
+      return sortNewsItems(rows.map((r) => normalizeNewsItem(r as Record<string, unknown>)));
     }
     case "notices": {
       const rows = await fetchFirestoreCollection("notices");

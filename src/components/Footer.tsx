@@ -61,7 +61,7 @@ export default function Footer() {
         <div className="col-span-1 md:col-span-3 lg:col-span-3">
           <h4 className="font-label-caps text-[12px] tracking-[0.2em] uppercase text-on-surface-variant mb-8">Contact</h4>
           <address className="not-italic font-body-md text-[16px] text-primary space-y-4">
-            <p>A/18 Gali no. 1 sukkar Bazar, near by Sarvada Modern sec. School,<br/>Sadatpur, Karawal Nagar, New Delhi, Delhi 110090</p>
+            <p>A/18 Gali no. 1, Sukkar Bazar,<br/>Sadatpur, Karawal Nagar, New Delhi, Delhi 110090</p>
             <p className="pt-4 flex flex-col gap-1">
               <a className="hover:text-on-surface-variant transition-colors block font-medium" href="tel:09999439422">099994 39422</a>
             </p>

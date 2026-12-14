@@ -5,7 +5,7 @@
 export const SCHOOL_LOCATION = {
   placeTitle: "Sarvada Modern Sec School",
   fullAddress:
-    "A/18 Gali no. 1 sukkar Bazar, near by Sarvada Modern sec. School, Sadatpur, Karawal Nagar, New Delhi, Delhi 110090",
+    "A/18 Gali no. 1, Sukkar Bazar, Sadatpur, Karawal Nagar, New Delhi, Delhi 110090",
   latitude: "28.7300999",
   longitude: "77.2722702",
   coordsLabel: "28.7301° N, 77.2723° E",

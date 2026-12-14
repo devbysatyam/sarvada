@@ -368,8 +368,7 @@ export default function ContactPage() {
                 <div>
                   <p className="font-label-caps text-[10px] uppercase opacity-60 mb-1">Campus Address</p>
                   <p className="font-body-md leading-relaxed">
-                    A/18 Gali no. 1 sukkar Bazar,<br />
-                    near by Sarvada Modern sec. School,<br />
+                    A/18 Gali no. 1, Sukkar Bazar,<br />
                     Sadatpur, Karawal Nagar, New Delhi, Delhi 110090
                   </p>
                   <div className="mt-3 flex flex-wrap items-center gap-4 text-xs">

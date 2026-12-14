@@ -36,7 +36,7 @@ export default function AboutPage() {
             <h2 className="font-display-lg text-primary mb-8">A Brief History</h2>
             <div className="space-y-6 font-body-lg text-on-surface-variant leading-relaxed mb-12">
               <p>
-                Affiliated to Central Board of Secondary Education, Sarvada Modern Secondary School enjoys the privilege of being considered as one of the leading institution in this semi-urban area of remote North East of Delhi, managed by **Sarvada Shiksha Samiti**.
+                Affiliated to Central Board of Secondary Education, Sarvada Modern Secondary School enjoys the privilege of being considered as one of the leading institution in this semi-urban area of remote North East of Delhi, managed by <strong className="text-primary font-semibold">Sarvada Shiksha Samiti</strong>.
               </p>
               <p>
                 Established in 1972, the school has now spread its branches like a banyan tree and is serving the humanity by enlightening of knowledge. Our philosophy of nurturing achievers has led to the institution that produces students who excel in fields across the spectrum.
@@ -50,7 +50,7 @@ export default function AboutPage() {
               <div className="p-8 bg-surface-container border-l-4 border-secondary">
                 <h4 className="font-headline-sm text-primary mb-4">Discipline Motto</h4>
                 <p className="font-body-md text-on-surface-variant italic">
-                  &quot;Discipline is the Ladder of success.&quot; We inspire discipline as a habit, not a burden, led by our **Head Boy** and **Head Girl**.
+                  &quot;Discipline is the Ladder of success.&quot; We inspire discipline as a habit, not a burden, led by our <strong className="text-primary font-semibold">Head Boy</strong> and <strong className="text-primary font-semibold">Head Girl</strong>.
                 </p>
               </div>
               <div className="p-8 bg-surface-container border-l-4 border-secondary">
@@ -72,7 +72,7 @@ export default function AboutPage() {
                 </li>
                 <li className="flex gap-4 items-center">
                   <span className="material-symbols-outlined text-secondary">school</span>
-                  <span>Middle Wing</span>
+                  <span>Primary Wing</span>
                 </li>
                 <li className="flex gap-4 items-center">
                   <span className="material-symbols-outlined text-secondary">history_edu</span>
@@ -80,7 +80,7 @@ export default function AboutPage() {
                 </li>
               </ul>
               <p className="mt-8 text-sm text-on-primary/70 leading-relaxed">
-                Established in 1972, serving humanity for **54 Years**.
+                Established in 1972, serving humanity for <strong className="text-on-primary font-semibold">54 Years</strong>.
               </p>
             </div>
             

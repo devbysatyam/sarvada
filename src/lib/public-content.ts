@@ -19,6 +19,122 @@ export interface PublicAdmissionSettings {
   isActive?: boolean;
 }
 
+export interface PublicNewsItem {
+  id: string;
+  title: string;
+  description: string;
+  summary?: string;
+  eventDate?: string;
+  eventTime?: string;
+  eventVenue?: string;
+  category: string;
+  imageUrl?: string;
+  attachmentUrl?: string;
+  attachmentLabel?: string;
+  isPinned?: boolean;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface PublicNoticeItem {
+  id: string;
+  title: string;
+  category: string;
+  date?: unknown;
+  status?: string;
+  description?: string;
+  fileUrl?: string;
+  attachmentUrl?: string;
+  createdAt?: unknown;
+}
+
+/**
+ * Allows only safe http(s) or root-relative URLs in public rendered links/images.
+ */
+export function sanitizePublicUrl(raw: unknown): string {
+  if (typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.toString();
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+/**
+ * Strips HTML tags and decodes common entities into clean single-spaced plain text
+ * for card excerpts, search matching, and SEO descriptions.
+ */
+export function stripHtmlToText(html: unknown): string {
+  if (typeof html !== "string" || !html.trim()) return "";
+  const withSpaces = html
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/blockquote|\/tr)\b[^>]*>/gi, " ")
+    .replace(/<[^>]*>/g, " ");
+  const decoded = withSpaces
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+  return decoded.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * Returns a clean truncated plain-text excerpt from summary or HTML description.
+ */
+export function getNewsExcerpt(
+  item: { summary?: string; description?: string },
+  maxLength = 175
+): string {
+  const base = stripHtmlToText(item.summary) || stripHtmlToText(item.description);
+  if (!base) return "Click to read full announcement and event details.";
+  if (base.length <= maxLength) return base;
+  return base.slice(0, maxLength).replace(/\s+\S*$/, "") + "...";
+}
+
+/**
+ * Estimates read time in minutes from rich HTML body text.
+ */
+export function estimateReadingTimeMinutes(htmlOrText: unknown): number {
+  const plain = stripHtmlToText(htmlOrText);
+  if (!plain) return 1;
+  const words = plain.split(/\s+/).filter(Boolean).length;
+  return Math.max(1, Math.ceil(words / 180));
+}
+
+/**
+ * Normalizes a raw Firestore news record into a consistent PublicNewsItem.
+ */
+export function normalizeNewsItem(raw: Record<string, unknown>): PublicNewsItem {
+  return {
+    id: String(raw.id || ""),
+    title: typeof raw.title === "string" ? raw.title.trim() || "School Update" : "School Update",
+    description: typeof raw.description === "string" ? raw.description : "",
+    summary: typeof raw.summary === "string" ? raw.summary.trim() : "",
+    eventDate: typeof raw.eventDate === "string" ? raw.eventDate.trim() : "",
+    eventTime: typeof raw.eventTime === "string" ? raw.eventTime.trim() : "",
+    eventVenue: typeof raw.eventVenue === "string" ? raw.eventVenue.trim() : "",
+    category:
+      typeof raw.category === "string" && raw.category.trim()
+        ? raw.category.trim()
+        : "School News",
+    imageUrl: sanitizePublicUrl(raw.imageUrl),
+    attachmentUrl: sanitizePublicUrl(raw.attachmentUrl),
+    attachmentLabel:
+      typeof raw.attachmentLabel === "string" ? raw.attachmentLabel.trim() : "",
+    isPinned: Boolean(raw.isPinned),
+    createdAt: raw.createdAt,
+    updatedAt: raw.updatedAt,
+  };
+}
+
 /**
  * Converts Firestore Timestamps, serialized { seconds } objects, Date instances,
  * or ISO date strings into epoch milliseconds for consistent sorting/formatting.
