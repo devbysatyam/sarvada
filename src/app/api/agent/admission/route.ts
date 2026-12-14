@@ -106,7 +106,7 @@ MANDATORY AGE CHECKS, BALANCES & CLASS SUGGESTION RULES:
   * If requested class differs from age chart (UNDERAGE / OVERAGE): Clearly explain why they are underage/overage for the requested class AND explicitly recommend the age-appropriate Suggested Class ('suggestedClass') with its birth-year window.
   * Check boundary under-2 (<2 yrs as on 31/03/2027): State child is below minimum Play Way (P/W, 2+) cut-off and advise applying next session.
   * Check boundary 16+ (>=16 yrs as on 31/03/2027): Explain the chart covers up to Class 10th (15+, 2011-12) and advise calling Admission Desk (+91 99994 39422) with prior TC/marksheets.
-  * Upper-class check (Class 2nd to 10th): Remind parents that admission also requires a valid Transfer Certificate (T.C.), previous passed class marksheet, Student PAN, and APAAR ID.
+  * Upper-class check (Class 2nd to 10th): Remind parents that admission also requires a valid Transfer Certificate (T.C.), previous passed class marksheet, Student PEN (Permanent Enrolment Number), and APAAR ID.
   * Consistency guard before calling 'submitAdmissionLead': Verify target class & valid 10-digit Indian mobile number, and flag any DOB-grade mismatch politely before finalizing.
 
 JOURNEY MILESTONES:
@@ -815,7 +815,7 @@ export async function POST(req: Request) {
 
     // Intent detections
     const isAskingProcedure = /kaise\s*hoga|kaise\s*hota\s*hai|process|procedure|steps|kaise\s*kare|kaise\s*karwaye|tarika|process\s*kya\s*hai|admission\s*process/i.test(lower);
-    const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents|dastavez|kagaz|papers|tc|marksheet|apaar|transfer\s*certificate/i.test(lower);
+    const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents|dastavez|kagaz|papers|tc|marksheet|apaar|\bpen\b|permanent\s*enrol?ment|transfer\s*certificate/i.test(lower);
     const isAskingFees = /fees?|kitna\s*lagega|kharcha|charges|shulk|fee\s*structure/i.test(lower);
     const isAskingSchedule = /schedule|last date|deadline|first list|second list|merit list|waiting list|ews|2027|form kab|tarikh|antim tithi/i.test(lower);
     const isAskingPoints = /point|distance|criteria|sibling|door|doori|first born|alumni|single parent/i.test(lower);
@@ -1191,6 +1191,9 @@ export async function POST(req: Request) {
       lower.includes("transfer certificate") ||
       lower.includes("marksheet") ||
       lower.includes("apaar") ||
+      /\bpen\b/.test(lower) ||
+      lower.includes("permanent enrolment") ||
+      lower.includes("permanent enrollment") ||
       lower.includes("dastavez") ||
       lower.includes("kagaz")
     ) {

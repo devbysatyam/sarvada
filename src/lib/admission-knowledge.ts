@@ -473,7 +473,7 @@ export function evaluateAgeEligibility(
       ? `Suggested Class confirmed: ${matchedBand.grade} (${matchedBand.minAgeYears}+ yrs, ${matchedBand.birthYearBand}).`
       : undefined,
     checkAndBalanceNote: isUpperRequested
-      ? "Note: Valid previous class marksheet, Transfer Certificate (T.C.), Student PAN, and APAAR ID are also required for Class 2nd–10th."
+      ? "Note: Valid previous class marksheet, Transfer Certificate (T.C.), Student PEN (Permanent Enrolment Number), and APAAR ID are also required for Class 2nd–10th."
       : "Meets exact 2027-28 birth-year eligibility as on 31st March 2027.",
   };
 }
@@ -521,16 +521,16 @@ export const REQUIRED_DOCUMENTS = {
       desc: "Caste certificate enclosed herewith the registration form (applicable for reserved category applicants).",
     },
     {
-      id: "pan_card",
-      title: "PAN Number (LKG, UKG & Class 1st)",
-      desc: "Applicable for admissions into LKG, UKG, and Class 1st.",
+      id: "pen_number",
+      title: "PEN — Permanent Enrolment Number (LKG, UKG & Class 1st)",
+      desc: "Student PEN (Permanent Enrolment Number) applicable for admissions into LKG, UKG, and Class 1st.",
     },
   ],
   class2ndTo9th: [
     { id: "student_aadhar", title: "Photocopy of Student Aadhar Card", desc: "Valid Aadhar card copy of the student" },
     { id: "previous_marksheet", title: "Photocopy of Previous School Marksheet", desc: "Report card / marksheet of the previous passed class" },
     { id: "transfer_certificate", title: "Transfer Certificate (T.C.)", desc: "Original T.C. issued by previous recognized or Govt. school" },
-    { id: "student_pan", title: "Student PAN Number", desc: "PAN card copy / number of the student" },
+    { id: "student_pen", title: "Student PEN (Permanent Enrolment Number)", desc: "Permanent Enrolment Number (PEN) from previous school / UDISE+ record" },
     { id: "student_apaar_id", title: "Student APAAR ID", desc: "Automated Permanent Academic Account Registry (One Nation, One Student ID)" },
     { id: "parents_aadhar", title: "Photocopy of Student's Father & Mother Aadhar Card", desc: "Valid Aadhar card copies of both parents" },
     { id: "photographs", title: "2 Passport Size Photographs of Student", desc: "Recent color photographs of the student" },

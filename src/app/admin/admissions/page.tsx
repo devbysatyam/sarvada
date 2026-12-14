@@ -136,7 +136,7 @@ export default function AdmissionsAdmin() {
     feeStructure: "",
     contactNumber: "+91 99994 39422",
     documentsRequired:
-      "Nursery to 1st (Self-Attested Copies + Originals): Municipal Birth Certificate (Born 01/04/2023–31/03/2024 for Nursery), Proof of Residence (Ration/Smart Card, Domicile, Voter ID, Electricity/MTNL/Water Bill/Passport, or Parent Aadhar), Student/Parent Aadhar + 2 Photos, Sibling 2026-27 Fee Bill, Alumni Docs, Single Parent Legal Doc, First Born Stamp Paper Declaration, SC/ST/OBC Cert, PAN (LKG/UKG/1st).\nClass 2nd to 9th: Student Aadhar, Previous Marksheet, Transfer Certificate (T.C.), Student PAN, Student APAAR ID, Parents Aadhar, 2 Photos, SC/ST/OBC Cert.",
+      "Nursery to 1st (Self-Attested Copies + Originals): Municipal Birth Certificate (Born 01/04/2023–31/03/2024 for Nursery), Proof of Residence (Ration/Smart Card, Domicile, Voter ID, Electricity/MTNL/Water Bill/Passport, or Parent Aadhar), Student/Parent Aadhar + 2 Photos, Sibling 2026-27 Fee Bill, Alumni Docs, Single Parent Legal Doc, First Born Stamp Paper Declaration, SC/ST/OBC Cert, PEN / Permanent Enrolment Number (LKG/UKG/1st).\nClass 2nd to 9th: Student Aadhar, Previous Marksheet, Transfer Certificate (T.C.), Student PEN (Permanent Enrolment Number), Student APAAR ID, Parents Aadhar, 2 Photos, SC/ST/OBC Cert.",
     admissionProcess:
       "1. Verify age (Nursery 3+ as on 31/03/2027, born 01/04/2023 to 31/03/2024)\n2. Collect/Download form (Primary School Building 9:00–11:00 AM, 01/12/2026–28/12/2026 or online)\n3. Submit form with self-attested copies by 28/12/2026 (11:00 AM)\n4. Merit Lists: 1st List 20/01/2027, 2nd List 05/02/2027, Subsequent 22/02/2027\n5. Document verification & Closure 12/03/2027 (EWS Seats as per Govt Norms)",
   });

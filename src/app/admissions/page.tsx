@@ -350,7 +350,7 @@ export default function AdmissionsPage() {
                       <strong>Important:</strong> {NURSERY_ADMISSION_NOTICE_2027_28.verificationNote}
                     </p>
                     <p>
-                      <strong>Note:</strong> PAN Number applies for LKG, UKG, and Class 1st. First Born Child claims require declaration on stamp paper, and Sibling claims require a 2026-27 school fee bill copy.
+                      <strong>Note:</strong> PEN (Permanent Enrolment Number) applies for LKG, UKG, and Class 1st. First Born Child claims require declaration on stamp paper, and Sibling claims require a 2026-27 school fee bill copy.
                     </p>
                   </div>
                 </div>
@@ -368,8 +368,8 @@ export default function AdmissionsPage() {
                     ))}
                   </ol>
                   <div className="mt-4 p-3 bg-blue-50 border border-blue-200 text-blue-900 text-xs rounded-sm">
-                    <strong>Note:</strong> Transfer Certificate (T.C.) countersigned by the education department and
-                    Student APAAR ID are strictly mandatory for admissions from Class 2nd onward.
+                    <strong>Note:</strong> Transfer Certificate (T.C.) countersigned by the education department,
+                    Student PEN (Permanent Enrolment Number), and Student APAAR ID are mandatory for admissions from Class 2nd onward.
                   </div>
                 </div>
               )}

@@ -61,7 +61,7 @@ export function getRequiredDocuments(gradeInput: string) {
         "Nursery (2027-28) Age Criteria: 3+ as on 31st March 2027 (Children born between 01/04/2023 to 31/03/2024).",
         "Form collection & submission: Primary School Building on working days between 9:00 A.M. and 11:00 A.M. (1st Dec – 28th Dec 2026).",
         "Sibling claim requires a copy of the 2026-27 school fee bill; First Born Child claim requires parent declaration on stamp paper.",
-        "PAN Number is required for LKG, UKG, and Class 1st.",
+        "PEN (Permanent Enrolment Number) is required for LKG, UKG, and Class 1st.",
         "Sibling Fee Slip is required only if real brother/sister is currently studying in Sarvada Modern School.",
         "SC/OBC certificate is mandatory for candidates applying under reserved category.",
       ],
@@ -73,7 +73,7 @@ export function getRequiredDocuments(gradeInput: string) {
       specialNotes: [
         "Original Transfer Certificate (T.C.) countersigned by competent authority is mandatory.",
         "Student APAAR ID (Automated Permanent Academic Account Registry) must be provided.",
-        "Student PAN number is required for higher grades.",
+        "Student PEN (Permanent Enrolment Number) is required for higher grades.",
       ],
     };
   }
