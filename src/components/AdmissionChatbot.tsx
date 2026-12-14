@@ -389,6 +389,7 @@ export default function AdmissionChatbot({
   const STORAGE_KEY = "sarvada_admission_session_v2";
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const recognitionRef = useRef<any>(null);
 
   // Restore session from localStorage on mount (Website application continuity)
@@ -608,6 +609,34 @@ export default function AdmissionChatbot({
     } finally {
       setLoading(false);
     }
+  };
+
+  const isInputPromptChip = (actionText: string): boolean =>
+    /^(?:enter\s+(?:student|parent|father|mother|10-digit)|submit\s+registration\s+details|details\s+submit\s+karein|छात्र\s+का\s+नाम\s+दर्ज|पिता\/माता\s+का\s+नाम|10\s+अंकों\s+का\s+मोबाइल|विवरण\s+दर्ज\s+करें)/i.test(
+      actionText.trim()
+    );
+
+  const handleChipClick = (action: string) => {
+    if (isInputPromptChip(action)) {
+      inputRef.current?.focus();
+      return;
+    }
+    sendMessage(action);
+  };
+
+  const getDynamicPlaceholder = (): string => {
+    if (isListening) return "Listening... Speak in any language";
+    if (sessionContext.stage === "COLLECTING_DETAILS") {
+      if (!sessionContext.studentName) return "Type student's full name (e.g. Aarav Sharma)...";
+      if (!sessionContext.parentName && !sessionContext.fatherName) {
+        return "Type father's or mother's full name...";
+      }
+      if (!sessionContext.phone) return "Type 10-digit mobile number (e.g. 9876543210)...";
+    }
+    if (sessionContext.stage === "ELIGIBILITY_EVALUATED") {
+      return "Ask about documents, say 'Yes' to register, or share another DOB...";
+    }
+    return "Ask in English, Hindi, Hinglish, or any language...";
   };
 
   const currentStepIndex = JOURNEY_STEPS.findIndex((s) => s.stage === sessionContext.stage);
@@ -920,7 +949,7 @@ export default function AdmissionChatbot({
           {suggestedActions.map((action, i) => (
             <button
               key={i}
-              onClick={() => sendMessage(action)}
+              onClick={() => handleChipClick(action)}
               className="whitespace-nowrap px-3 py-1.5 rounded-full bg-slate-50 hover:bg-slate-100 active:bg-slate-200/60 text-slate-700 hover:text-slate-900 border border-slate-200/80 hover:border-slate-300 text-xs font-medium transition-colors shadow-2xs flex items-center gap-1 shrink-0 active:scale-95"
             >
               <span>{action}</span>
@@ -961,12 +990,9 @@ export default function AdmissionChatbot({
           )}
 
           <input
+            ref={inputRef}
             type="text"
-            placeholder={
-              isListening
-                ? "Listening... Speak in any language"
-                : "Ask in English, Hindi, Hinglish, or any language..."
-            }
+            placeholder={getDynamicPlaceholder()}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={loading}

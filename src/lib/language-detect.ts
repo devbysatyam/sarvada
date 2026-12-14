@@ -306,7 +306,7 @@ export function getLocalizedSuggestedActions(langCode: string, stage: string, gr
       case "DOCUMENTS_REVIEWED":
         return ["एडमिशन रजिस्ट्रेशन शुरू करें", "स्कूल का समय व पता", "हेल्पलाइन पर कॉल करें"];
       case "COLLECTING_DETAILS":
-        return ["विवरण दर्ज करें", "आवश्यक दस्तावेज"];
+        return ["आवश्यक दस्तावेज", "स्कूल का समय व पता"];
       case "REGISTERED":
         return ["एडमिशन फॉर्म डाउनलोड करें (PDF)", "आवेदन स्थिति जांचें", "स्कूल का समय व पता"];
       default:
@@ -321,7 +321,7 @@ export function getLocalizedSuggestedActions(langCode: string, stage: string, gr
       case "DOCUMENTS_REVIEWED":
         return ["Admission form bharein", "School timing & address", "Admission desk call"];
       case "COLLECTING_DETAILS":
-        return ["Details submit karein", "Documents list"];
+        return ["Documents checklist", "School timing & address"];
       case "REGISTERED":
         return ["Admission Form (PDF)", "Application status check", "School location"];
       default:
@@ -356,7 +356,7 @@ export function getLocalizedSuggestedActions(langCode: string, stage: string, gr
     case "DOCUMENTS_REVIEWED":
       return ["Start Admission Registration", "School Timings & Address", "Call School Desk"];
     case "COLLECTING_DETAILS":
-      return ["Submit Registration Details", "Required Documents"];
+      return ["Required Documents", "2027-28 Age Criteria", "School Timings & Address"];
     case "REGISTERED":
       return ["Download Admission Form (PDF)", "Track Application Status", "Office Location & Timings"];
     default:

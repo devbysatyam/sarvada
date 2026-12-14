@@ -14,6 +14,10 @@ import {
   POINTS_CRITERIA,
   ADMISSION_SCHEDULE_2027_28,
   NURSERY_ADMISSION_NOTICE_2027_28,
+  AGE_ELIGIBILITY_CHART_2027_28,
+  extractDobFromText,
+  formatAgeCriteriaOverview,
+  parseFlexibleDob,
   AdmissionJourneyContext,
 } from "@/lib/admission-knowledge";
 import { validateIndianPhone } from "@/lib/validation";
@@ -53,6 +57,8 @@ STRICT GUARDRAILS & INSTRUCTIONS:
 4. NO OPTION OVERLOAD: Answer ONLY what was asked concisely. Do NOT repeat a long menu of bullet points in every message.
 5. ONE CLEAR NEXT STEP: At the end of your answer, ask AT MOST ONE relevant question in the user's language to guide the parent forward.
 6. NO WHATSAPP ADMISSION SUPPORT: The school does NOT handle admissions or inquiries via WhatsApp. Never tell parents to contact via WhatsApp or provide WhatsApp links. Guide them to call the Admission Desk directly (+91 99994 39422), download the PDF application form, or visit the school campus (Sadatpur, Karawal Nagar, Delhi).
+7. PLACEHOLDER & INPUT CONTINUITY FILTERING: NEVER treat button labels, instructional prompts, or short filler replies ("Enter Student Name", "Enter Parent Name", "Enter 10-digit Mobile Number", "Submit Inquiry", "Submit Registration Details", "Yes", "Ok", "Proceed", "Check Age Eligibility") as actual person names. If the user sends a prompt phrase like "Enter Student Name", politely ask them to type the real name.
+8. FLEXIBLE DOB & AGE CRITERIA RULES: Accept dates in DD-MM-YY (e.g. 15-05-22), DD/MM/YY, DD.MM.YY, DD-MM-YYYY, YYYY-MM-DD, or month-name format ("15 May 2022"), converting to YYYY-MM-DD before calling 'checkEligibility'. If the user asks about "age criteria" WITHOUT giving a DOB, call 'getAgeCriteriaChart' and share the 2027-28 criteria directly before inviting them to share their child's DOB.
 
 CURRENT PARENT JOURNEY STATE:
 • Active Academic Session: **2027-28** (Pre-School / Nursery & K–10 Inquiries)
@@ -132,6 +138,31 @@ const toolDeclarations = [
     },
   },
   {
+    name: "getAgeCriteriaChart",
+    description: "Returns the official 2027-28 Age & Birth-Year Criteria (as on 31st March 2027) for a specific class or the full P/W (2+) to Class 10th (15+) chart when no DOB has been provided yet.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        grade: { type: Type.STRING, description: "Optional class name (e.g. Nursery, LKG, UKG, Class 1st..10th). Leave empty for full chart." },
+      },
+    },
+  },
+  {
+    name: "updateApplicantDetails",
+    description: "Safely stores validated applicant details extracted from the user's message (grade, DOB, real studentName, real parentName, valid 10-digit phone, address) into journey state before proceeding. Never pass placeholder labels like 'Enter Student Name'.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        grade: { type: Type.STRING, description: "Target class applying for" },
+        dob: { type: Type.STRING, description: "Child DOB (normalized YYYY-MM-DD or DD-MM-YYYY)" },
+        studentName: { type: Type.STRING, description: "Actual student full name (never placeholder text)" },
+        parentName: { type: Type.STRING, description: "Actual father/mother full name (never placeholder text)" },
+        phone: { type: Type.STRING, description: "10-digit Indian mobile number starting with 6-9" },
+        address: { type: Type.STRING, description: "Locality / address" },
+      },
+    },
+  },
+  {
     name: "getAdmissionSchedule",
     description: "Returns the official 2027-28 Pre-School (Nursery) admission schedule, last dates, form timings, and EWS/age notice rules.",
     parameters: {
@@ -197,14 +228,45 @@ const toolDeclarations = [
 async function executeAgentTool(name: string, args: Record<string, any>) {
   switch (name) {
     case "checkEligibility": {
-      let dob = args.dob;
-      if (dob && dob.includes("/")) {
-        const parts = dob.split("/");
-        if (parts.length === 3 && parts[2].length === 4) {
-          dob = `${parts[2]}-${parts[1].padStart(2, "0")}-${parts[0].padStart(2, "0")}`;
+      const parsed = parseFlexibleDob(String(args.dob || ""));
+      const normalizedDob = parsed
+        ? `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, "0")}-${String(parsed.getDate()).padStart(2, "0")}`
+        : String(args.dob || "");
+      const res = checkEligibility(normalizedDob, args.grade, args.sessionYear || 2027);
+      return { ...res, normalizedDob };
+    }
+    case "getAgeCriteriaChart":
+      return {
+        session: "2027-28",
+        asOnDate: "31-03-2027",
+        summaryText: formatAgeCriteriaOverview(String(args.grade || ""), false),
+        chart: AGE_ELIGIBILITY_CHART_2027_28,
+      };
+    case "updateApplicantDetails": {
+      const cleaned: Record<string, string> = {};
+      if (args.grade && typeof args.grade === "string" && !isPlaceholderOrCommandPhrase(args.grade)) {
+        cleaned.grade = args.grade.trim();
+      }
+      if (args.dob && typeof args.dob === "string") {
+        const dt = parseFlexibleDob(args.dob);
+        if (dt) {
+          cleaned.dob = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
         }
       }
-      return checkEligibility(dob, args.grade, args.sessionYear || 2027);
+      if (args.studentName && typeof args.studentName === "string" && !isPlaceholderOrCommandPhrase(args.studentName)) {
+        cleaned.studentName = args.studentName.trim();
+      }
+      if (args.parentName && typeof args.parentName === "string" && !isPlaceholderOrCommandPhrase(args.parentName)) {
+        cleaned.parentName = args.parentName.trim();
+      }
+      if (args.phone && typeof args.phone === "string") {
+        const phoneCheck = validateIndianPhone(args.phone);
+        if (phoneCheck.valid) cleaned.phone = phoneCheck.normalized;
+      }
+      if (args.address && typeof args.address === "string" && !isPlaceholderOrCommandPhrase(args.address)) {
+        cleaned.address = args.address.trim();
+      }
+      return { updated: cleaned };
     }
     case "getAdmissionSchedule":
       return getAdmissionSchedule();
@@ -219,6 +281,22 @@ async function executeAgentTool(name: string, args: Record<string, any>) {
         isFirstChild: Boolean(args.isFirstChild),
       });
     case "submitAdmissionLead": {
+      const student = String(args.studentName || "").trim();
+      const parent = String(args.parentName || "").trim();
+      if (!student || isPlaceholderOrCommandPhrase(student)) {
+        return {
+          success: false,
+          error: "Missing valid Student Name",
+          message: "Please ask the parent for the student's actual full name before registering.",
+        };
+      }
+      if (!parent || isPlaceholderOrCommandPhrase(parent)) {
+        return {
+          success: false,
+          error: "Missing valid Parent Name",
+          message: "Please ask the parent for the father or mother's actual full name before registering.",
+        };
+      }
       const phoneCheck = validateIndianPhone(args.phone || "");
       if (!phoneCheck.valid) {
         return {
@@ -229,7 +307,7 @@ async function executeAgentTool(name: string, args: Record<string, any>) {
             "Please provide a valid 10-digit Indian mobile number starting with 6, 7, 8, or 9.",
         };
       }
-      return await submitAdmissionLead({ ...args, phone: phoneCheck.normalized } as any);
+      return await submitAdmissionLead({ ...args, studentName: student, parentName: parent, phone: phoneCheck.normalized } as any);
     }
     case "checkApplicationStatus":
       return await checkApplicationStatus(args.phoneOrRef);
@@ -243,6 +321,80 @@ function generateSuggestedActions(ctx: AdmissionJourneyContext): string[] {
   return getLocalizedSuggestedActions(ctx.language || "en", ctx.stage, ctx.grade);
 }
 
+const PLACEHOLDER_OR_COMMAND_PHRASES = new Set([
+  "enter student name",
+  "enter parent name",
+  "enter father name",
+  "enter mother name",
+  "enter name",
+  "enter 10-digit mobile number",
+  "enter mobile number",
+  "submit inquiry",
+  "submit registration details",
+  "register admission inquiry",
+  "register inquiry",
+  "start admission registration",
+  "check age eligibility",
+  "required documents",
+  "2027-28 age criteria",
+  "school timings & location",
+  "school timings & address",
+  "play way (age 2+)",
+  "nursery (age 3+)",
+  "lkg (age 4+)",
+  "class 1st (age 6+)",
+  "class 2nd to 10th",
+  "student name",
+  "parent name",
+  "father name",
+  "mother name",
+  "full name",
+  "name",
+  "enter",
+  "none",
+  "na",
+  "n/a",
+  "null",
+  "undefined",
+  "test",
+  "yes",
+  "no",
+  "ok",
+  "okay",
+  "proceed",
+  "ok proceed",
+  "okay proceed",
+  "continue",
+  "next",
+  "sure",
+  "haan",
+  "nahi",
+  "aage",
+  "submit",
+  "details",
+  "छात्र का नाम दर्ज करें",
+  "पिता/माता का नाम लिखें",
+  "10 अंकों का मोबाइल नंबर दर्ज करें",
+  "विवरण दर्ज करें",
+  "उम्र पात्रता जांचें",
+  "आवश्यक दस्तावेज",
+  "स्कूल का समय व पता",
+]);
+
+function isPlaceholderOrCommandPhrase(raw: string): boolean {
+  const norm = (raw || "").toLowerCase().replace(/\s+/g, " ").trim();
+  if (!norm) return true;
+  if (PLACEHOLDER_OR_COMMAND_PHRASES.has(norm)) return true;
+  if (
+    /^(?:enter|type|provide|give|write|share|submit|click|select)\s+(?:student|parent|father|mother|child|full|your|the|10-digit|mobile|phone|registration|admission)?\s*(?:name|number|details|inquiry)?$/i.test(
+      norm
+    )
+  ) {
+    return true;
+  }
+  return false;
+}
+
 // ─────────────────────────────────────────────────────────────
 // SEMANTIC AGENTIC CLAUSE PARSER & ENTITY BINDER
 // Eliminates brittle regexes by parsing labeled spans and multi-field inputs
@@ -250,23 +402,42 @@ function generateSuggestedActions(ctx: AdmissionJourneyContext): string[] {
 function extractEntities(
   text: string,
   currentCtx: AdmissionJourneyContext
-): { updates: Partial<AdmissionJourneyContext>; invalidPhoneError?: string } {
+): {
+  updates: Partial<AdmissionJourneyContext>;
+  invalidPhoneError?: string;
+  placeholderIntent?: "studentName" | "parentName" | "phone";
+} {
   const updates: Partial<AdmissionJourneyContext> = {};
   let invalidPhoneError: string | undefined;
+  let placeholderIntent: "studentName" | "parentName" | "phone" | undefined;
+
+  const trimmedInput = text.trim();
+  if (/^(?:enter\s+student\s+name|छात्र\s+का\s+नाम\s+दर्ज\s+करें)$/i.test(trimmedInput)) {
+    placeholderIntent = "studentName";
+  } else if (/^(?:enter\s+(?:parent|father|mother)\s+name|पिता\/माता\s+का\s+नाम\s+लिखें)$/i.test(trimmedInput)) {
+    placeholderIntent = "parentName";
+  } else if (/^(?:enter\s+10-digit\s+mobile\s+number|10\s+अंकों\s+का\s+मोबाइल\s+नंबर\s+दर्ज\s+करें)$/i.test(trimmedInput)) {
+    placeholderIntent = "phone";
+  }
+
+  // Strip dates BEFORE scanning for digits/phones so "15-05-22" or "15.05.2022" never triggers phone validation
+  const textWithoutDates = text
+    .replace(/\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/g, " ")
+    .replace(/\b\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})\b/g, " ");
 
   // 1. Direct & Labeled Phone Extraction + Strict Validation
-  const labeledPhoneMatch = text.match(
+  const labeledPhoneMatch = textWithoutDates.match(
     /\b(?:number|phone|mobile|mob|contact|no|num)\b\s*[:=-]?\s*([+\d][\d\s\-()]{3,20})/i
   );
-  const standalonePhoneMatch = text.match(
+  const standalonePhoneMatch = textWithoutDates.match(
     /(?:(?:\+?91|0)[\s-]*)?([6-9]\d{4}[\s-]?\d{5})\b/
   );
-  const anyLongDigitsMatch = text.match(/\b(\d{5,15})\b/);
+  const anyLongDigitsMatch = textWithoutDates.match(/\b(\d{5,15})\b/);
 
   const phoneCandidate =
     labeledPhoneMatch?.[1] ||
     standalonePhoneMatch?.[0] ||
-    (currentCtx.stage === "COLLECTING_DETAILS" && anyLongDigitsMatch && !/\d{4}-\d{2}-\d{2}|\d{1,2}[-/]\d{1,2}[-/]\d{4}/.test(text)
+    (currentCtx.stage === "COLLECTING_DETAILS" && anyLongDigitsMatch
       ? anyLongDigitsMatch[1]
       : "");
 
@@ -277,23 +448,16 @@ function extractEntities(
     } else if (
       labeledPhoneMatch ||
       currentCtx.stage === "COLLECTING_DETAILS" ||
-      /^\s*[+\d][\d\s\-()]{4,20}\s*$/.test(text)
+      /^\s*[+\d][\d\s\-()]{4,20}\s*$/.test(textWithoutDates)
     ) {
       invalidPhoneError = phoneCheck.error;
     }
   }
 
-  // 2. Direct DOB Extraction
-  const dateMatch = text.match(/\b(\d{1,2})[-/](\d{1,2})[-/](\d{4})\b/) || text.match(/\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b/);
-  if (dateMatch) {
-    if (dateMatch[1].length === 4) {
-      updates.dob = dateMatch[0].replace(/\//g, "-");
-    } else {
-      const day = dateMatch[1].padStart(2, "0");
-      const month = dateMatch[2].padStart(2, "0");
-      const year = dateMatch[3];
-      updates.dob = `${year}-${month}-${day}`;
-    }
+  // 2. Unified DOB Extraction (DD-MM-YY, DD/MM/YY, DD.MM.YY, DD-MM-YYYY, YYYY-MM-DD, Month names)
+  const parsedDob = extractDobFromText(text);
+  if (parsedDob) {
+    updates.dob = parsedDob;
   }
 
   // 3. Direct Reference Number Extraction
@@ -415,8 +579,11 @@ function extractEntities(
       .trim();
 
     const looksLikeNonNamePhrase = (val: string) =>
+      isPlaceholderOrCommandPhrase(val) ||
       /[?!]/.test(val) ||
-      /\b(?:born|was|which|class|age|eligible|eligibility|dob|when|how|what|schedule|document|fees|point|list|old|years?|yrs)\b/i.test(val) ||
+      /\b(?:born|was|which|class|age|eligible|eligibility|dob|when|how|what|schedule|document|fees|point|list|old|years?|yrs|enter|type|provide|submit|register|proceed|criteria)\b/i.test(
+        val
+      ) ||
       val.split(/\s+/).filter(Boolean).length > 5;
 
     if (current.target === "studentName" && !updates.studentName) {
@@ -436,30 +603,49 @@ function extractEntities(
         updates.motherName = sanitized;
       }
     } else if (current.target === "address" && !updates.address) {
-      if (cleanVal.length >= 3) {
+      if (cleanVal.length >= 3 && !isPlaceholderOrCommandPhrase(cleanVal)) {
         updates.address = cleanVal;
       }
     }
   }
 
-  // 7. Backward label checks (e.g. "SATYAM MISHRA BACCCHE KA NAAM", "MAHENDRA MISHRA PITA KA NAAM")
-  if (!updates.studentName) {
+  // 7. Backward label checks (e.g. "SATYAM MISHRA BACCCHE KA NAAM", never match command phrases like "Enter Student Name")
+  if (!updates.studentName && !placeholderIntent) {
     const backMatch = text.match(/([A-Za-z\s]{2,30})\s+(?:bacche\s*ka\s*naam|student\s*name|chhatra\s*ka\s*naam)/i);
-    if (backMatch && !backMatch[1].toLowerCase().includes("sarvada")) {
-      updates.studentName = backMatch[1].trim();
+    if (backMatch) {
+      const candidate = backMatch[1].trim();
+      if (
+        !candidate.toLowerCase().includes("sarvada") &&
+        !isPlaceholderOrCommandPhrase(candidate) &&
+        !/\b(?:enter|type|provide|give|write|your|my|the|for|check|missing|valid)\b/i.test(candidate)
+      ) {
+        updates.studentName = candidate;
+      }
     }
   }
-  if (!updates.parentName && !updates.fatherName) {
+  if (!updates.parentName && !updates.fatherName && !placeholderIntent) {
     const backMatch = text.match(/([A-Za-z\s]{2,30})\s+(?:pita\s*ka\s*naam|father\s*name|papa\s*ka\s*naam)/i);
     if (backMatch) {
-      updates.fatherName = backMatch[1].trim();
-      updates.parentName = backMatch[1].trim();
+      const candidate = backMatch[1].trim();
+      if (
+        !isPlaceholderOrCommandPhrase(candidate) &&
+        !/\b(?:enter|type|provide|give|write|your|my|the|for|check|missing|valid)\b/i.test(candidate)
+      ) {
+        updates.fatherName = candidate;
+        updates.parentName = candidate;
+      }
     }
   }
 
-  // 8. Conversational multi-turn name input (ONLY when actively collecting details & not a command/language phrase)
-  if (currentCtx.stage === "COLLECTING_DETAILS" && (!updates.studentName || !updates.parentName)) {
-    const textWithoutPhone = text
+  // 8. Conversational multi-turn name input (ONLY when actively collecting details & strictly one real name per turn)
+  if (
+    currentCtx.stage === "COLLECTING_DETAILS" &&
+    !placeholderIntent &&
+    !parsedDob &&
+    !updates.grade &&
+    !isPlaceholderOrCommandPhrase(trimmedInput)
+  ) {
+    const textWithoutPhone = textWithoutDates
       .replace(/(?:(?:\+?91|0)[\s-]*)?[6-9]\d{4}[\s-]?\d{5}\b/g, " ")
       .replace(/\b\d{5,15}\b/g, " ")
       .replace(/\b(?:phone|mobile|mob|contact|number|no|num)\b/gi, " ")
@@ -469,7 +655,8 @@ function extractEntities(
 
     const words = textWithoutPhone.split(/\s+/).filter(Boolean);
     const isCommandOrFiller =
-      /\b(?:admission|addmission|admision|eligib\w*|docu\w*|fee|fees|timing|timings|address|school|nursery|lkg|ukg|class|hello|hi|hey|namaste|namaskar|yes|no|haan|nahi|nahin|chahiye|lena|karna|karwana|kaise|kya|aur|kuch|batao|bataiye|proces\w*|agla|english|hindi|hinglish|punjabi|marathi|bengali|tamil|telugu|gujarati|urdu|spanish|french|german|language|bhasha|speak|talk|reply|answer|respond|switch|please|thank|thanks|dhanyawad|shukriya|good|morning|afternoon|evening|ok|okay|help|tell|cancel|stop|skip|bus|transport)\b/i.test(
+      isPlaceholderOrCommandPhrase(textWithoutPhone) ||
+      /\b(?:admission|addmission|admision|eligib\w*|docu\w*|fee|fees|timing|timings|address|school|nursery|lkg|ukg|class|hello|hi|hey|namaste|namaskar|yes|yeah|yep|no|haan|ha|nahi|nahin|chahiye|lena|karna|karwana|kaise|kya|aur|kuch|batao|bataiye|proces\w*|agla|aage|proceed|continue|next|sure|english|hindi|hinglish|punjabi|marathi|bengali|tamil|telugu|gujarati|urdu|spanish|french|german|language|bhasha|speak|talk|reply|answer|respond|switch|please|thank|thanks|dhanyawad|shukriya|good|morning|afternoon|evening|ok|okay|help|tell|cancel|stop|skip|bus|transport|enter|student|parent|father|mother|name|submit|register|apply|criteria|age|dob|born|when|what|how|which)\b/i.test(
         textWithoutPhone
       );
 
@@ -484,9 +671,11 @@ function extractEntities(
       if (!updates.studentName && !currentCtx.studentName) {
         updates.studentName = textWithoutPhone;
       } else if (
+        !updates.studentName &&
         !updates.parentName &&
         !currentCtx.parentName &&
-        textWithoutPhone.toLowerCase() !== (updates.studentName || currentCtx.studentName || "").toLowerCase()
+        currentCtx.studentName &&
+        textWithoutPhone.toLowerCase() !== currentCtx.studentName.toLowerCase()
       ) {
         updates.parentName = textWithoutPhone;
         updates.fatherName = textWithoutPhone;
@@ -498,7 +687,7 @@ function extractEntities(
     updates.parentName = updates.fatherName;
   }
 
-  return { updates, invalidPhoneError };
+  return { updates, invalidPhoneError, placeholderIntent };
 }
 
 // Scope check
@@ -566,11 +755,44 @@ export async function POST(req: Request) {
     currentCtx.language = detectedLang.code;
     currentCtx.languageName = detectedLang.name;
 
-    // Extract any new entities from user message
-    const { updates: extracted, invalidPhoneError } = extractEntities(trimmedMsg, currentCtx);
+    // Extract any new entities from user message (also guard previously persisted junk placeholders)
+    if (currentCtx.studentName && isPlaceholderOrCommandPhrase(currentCtx.studentName)) {
+      currentCtx.studentName = undefined;
+    }
+    if (currentCtx.parentName && isPlaceholderOrCommandPhrase(currentCtx.parentName)) {
+      currentCtx.parentName = undefined;
+    }
+    if (currentCtx.fatherName && isPlaceholderOrCommandPhrase(currentCtx.fatherName)) {
+      currentCtx.fatherName = undefined;
+    }
+
+    const { updates: extracted, invalidPhoneError, placeholderIntent } = extractEntities(trimmedMsg, currentCtx);
     Object.assign(currentCtx, extracted);
 
     const isHindi = detectedLang.code === "hi" || detectedLang.code === "hinglish";
+
+    // Guard: If user clicked/sent a prompt chip placeholder like "Enter Student Name", ask for the real input without calling LLM/registration junk
+    if (placeholderIntent) {
+      currentCtx.stage = "COLLECTING_DETAILS";
+      const promptMap = isHindi
+        ? {
+            studentName: `कृपया नीचे टेक्स्ट बॉक्स में **बच्चे का वास्तविक पूरा नाम** लिखें (उदाहरण: *Aarav Sharma*):`,
+            parentName: `कृपया नीचे टेक्स्ट बॉक्स में **पिता या माता का वास्तविक पूरा नाम** लिखें:`,
+            phone: `कृपया नीचे टेक्स्ट बॉक्स में **10 अंकों का सही मोबाइल नंबर** लिखें (जैसे \`9876543210\`):`,
+          }
+        : {
+            studentName: `Please type the **student's actual Full Name** in the message box below (for example: *Aarav Sharma*).`,
+            parentName: `Please type the **father's or mother's actual Full Name** in the message box below.`,
+            phone: `Please type your valid **10-digit Indian mobile number** (starting with 6–9, e.g. \`9876543210\`) in the message box below.`,
+          };
+
+      return NextResponse.json({
+        reply: promptMap[placeholderIntent],
+        sessionContext: currentCtx,
+        suggestedActions: generateSuggestedActions(currentCtx),
+        executedTools: [],
+      });
+    }
 
     // ─────────────────────────────────────────────────────────────
     // GUARDRAIL 1: Scope & Security Guardrail
@@ -599,13 +821,13 @@ export async function POST(req: Request) {
     // 1. GEMINI LIVE MODEL WITH TOOL CALLING & FALLBACK LIST
     // ─────────────────────────────────────────────────────────────
     if (apiKey && apiKey.length > 10) {
-      const candidateModels = ["gemini-2.0-flash", "gemini-1.5-flash", "gemini-2.5-flash"];
+      const candidateModels = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"];
       for (const modelName of candidateModels) {
         try {
           const ai = new GoogleGenAI({ apiKey });
 
           const formattedContents: any[] = [];
-          for (const item of history.slice(-6)) {
+          for (const item of history.slice(-8)) {
             if (!item?.content) continue;
             formattedContents.push({
               role: item.role === "assistant" ? "model" : "user",
@@ -650,9 +872,21 @@ export async function POST(req: Request) {
             const res = toolResult as any;
             if (call.name === "checkEligibility" && res.calculatedAge) {
               currentCtx.stage = "ELIGIBILITY_EVALUATED";
-              currentCtx.grade = res.suggestedClass || res.grade;
+              if (res.normalizedDob) currentCtx.dob = res.normalizedDob;
+              if (res.suggestedClass || res.grade) currentCtx.grade = res.suggestedClass || res.grade;
               currentCtx.calculatedAge = res.calculatedAge.formatted;
               currentCtx.isEligible = res.eligible;
+            } else if (call.name === "updateApplicantDetails" && res.updated) {
+              Object.assign(currentCtx, res.updated);
+              if (
+                currentCtx.stage === "DISCOVERY" ||
+                currentCtx.stage === "ELIGIBILITY_EVALUATED" ||
+                currentCtx.stage === "DOCUMENTS_REVIEWED"
+              ) {
+                if (res.updated.studentName || res.updated.parentName || res.updated.phone) {
+                  currentCtx.stage = "COLLECTING_DETAILS";
+                }
+              }
             } else if (call.name === "getRequiredDocuments") {
               currentCtx.stage = "DOCUMENTS_REVIEWED";
             } else if (call.name === "submitAdmissionLead" && res.referenceNumber) {
@@ -731,7 +965,7 @@ export async function POST(req: Request) {
     // ROUTE -1: EXPLICIT LANGUAGE SWITCH OR INVALID PHONE FEEDBACK
     if (
       detectedLang.isExplicitSwitch &&
-      !currentCtx.dob &&
+      !extracted.dob &&
       !/\b(document|documents|dastavez|fee|fees|eligible|eligibility|age|status|track|timing|address)\b/i.test(lower)
     ) {
       const switchReplies: Record<string, string> = {
@@ -813,23 +1047,54 @@ export async function POST(req: Request) {
       }
     }
 
-    // Intent detections
+    // Intent detections (strictly grounded on CURRENT message + genuine new updates, never trapping on old DOB)
     const isAskingProcedure = /kaise\s*hoga|kaise\s*hota\s*hai|process|procedure|steps|kaise\s*kare|kaise\s*karwaye|tarika|process\s*kya\s*hai|admission\s*process/i.test(lower);
-    const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents|dastavez|kagaz|papers|tc|marksheet|apaar|\bpen\b|permanent\s*enrol?ment|transfer\s*certificate/i.test(lower);
+    const isAskingDocuments = /kya\s*(?:kya\s*)?dena\s*hoga|kya\s*dena\s*hoga|kya\s*chahiye|documents?|dastavez|kagaz|papers|tc|marksheet|apaar|\bpen\b|permanent\s*enrol?ment|transfer\s*certificate/i.test(lower);
     const isAskingFees = /fees?|kitna\s*lagega|kharcha|charges|shulk|fee\s*structure/i.test(lower);
     const isAskingSchedule = /schedule|last date|deadline|first list|second list|merit list|waiting list|ews|2027|form kab|tarikh|antim tithi/i.test(lower);
-    const isAskingPoints = /point|distance|criteria|sibling|door|doori|first born|alumni|single parent/i.test(lower);
-    const isAskingEligibility = Boolean(currentCtx.dob) || /\b(eligible|eligibility|age|born|dob|umra|umr|patrata)\b/i.test(lower);
+    const isAskingPoints = /point|distance|criteria.*point|sibling|door|doori|first born|alumni|single parent/i.test(lower);
+    const isAskingContactInfo = /\b(?:time|timing|timings|address|where|kahan|samay|pata|contact|phone|location)\b/i.test(lower);
+    const isExplicitRegisterIntent = /\b(?:register|apply|form\s*bhar\w*|admission\s*lena|dakhila\s*lena|enroll?|enrol)\b/i.test(lower);
+    const isAffirmativeContinuation =
+      /^(?:yes|yeah|yep|ok|okay|sure|fine|proceed|continue|next|haan|ha|ji|aage|theek|thik|chaliye|start|go ahead|yes please|ok proceed|okay proceed|haan ji|aur aage|what next|next step|ab kya|agey)\.?$/i.test(
+        lower.trim()
+      ) ||
+      /\b(?:okay\s*proceed|ok\s*proceed|go\s*ahead|what\s*next|next\s*step|move\s*forward|proceed\s*with|yes\s*register)\b/i.test(
+        lower
+      );
+
+    const hasNewDob = Boolean(extracted.dob);
+    const isAskingAgeCriteriaOrEligibility =
+      /\b(?:eligible|eligibility|age|born|dob|umra|umr|patrata|age\s*criteria|age\s*chart|age\s*limit)\b/i.test(
+        lower
+      ) ||
+      (/\bcriteria\b/i.test(lower) && !isAskingPoints);
+    const isAskingEligibilityWithNewGrade = Boolean(
+      currentCtx.dob &&
+        extracted.grade &&
+        !isAskingDocuments &&
+        !isAskingFees &&
+        !isAskingSchedule &&
+        !isExplicitRegisterIntent &&
+        currentCtx.stage !== "COLLECTING_DETAILS"
+    );
+    const shouldRunEligibilityRoute =
+      hasNewDob ||
+      (isAskingAgeCriteriaOrEligibility && !isAskingDocuments && !isAskingFees && !isAskingSchedule && !isExplicitRegisterIntent) ||
+      isAskingEligibilityWithNewGrade;
+
     const hasLeadProgress = Boolean(currentCtx.studentName || currentCtx.phone || currentCtx.parentName || currentCtx.fatherName);
+    const hasNewLeadProgress = Boolean(extracted.studentName || extracted.phone || extracted.parentName || extracted.fatherName);
 
     // ROUTE 1: COMPOUND ADMISSION INQUIRY (Turn 1: Grade + Locality + Procedure + Documents)
     if (
       currentCtx.grade &&
+      currentCtx.stage === "DISCOVERY" &&
       !currentCtx.referenceNumber &&
       !hasLeadProgress &&
       !isAskingSchedule &&
       !isAskingPoints &&
-      !isAskingEligibility &&
+      !shouldRunEligibilityRoute &&
       !isAskingFees &&
       (isAskingProcedure || isAskingDocuments || Boolean(currentCtx.address) || lower.includes("admission") || lower.includes("dakhila"))
     ) {
@@ -887,18 +1152,19 @@ export async function POST(req: Request) {
       });
     }
 
-    // ROUTE 2: REGISTRATION & LEAD CAPTURE STATE MACHINE (Handles all multi-field inputs and multi-turn)
+    // ROUTE 2: REGISTRATION & LEAD CAPTURE STATE MACHINE (Handles all multi-field inputs and multi-turn progression)
+    const blockRoute2ForInfoQuery =
+      !isExplicitRegisterIntent &&
+      !hasNewLeadProgress &&
+      (shouldRunEligibilityRoute || isAskingDocuments || isAskingFees || isAskingSchedule || isAskingPoints || isAskingContactInfo);
+
     if (
-      !(isAskingEligibility && currentCtx.dob && !lower.includes("register") && !lower.includes("apply")) &&
+      !blockRoute2ForInfoQuery &&
       (
         currentCtx.stage === "COLLECTING_DETAILS" ||
         hasLeadProgress ||
-        lower.includes("register") ||
-        lower.includes("apply") ||
-        lower.includes("admission lena") ||
-        lower.includes("form bharna") ||
-        lower.includes("dakhila lena") ||
-        (lower.includes("yes") && currentCtx.stage === "DOCUMENTS_REVIEWED")
+        isExplicitRegisterIntent ||
+        (isAffirmativeContinuation && (currentCtx.stage === "ELIGIBILITY_EVALUATED" || currentCtx.stage === "DOCUMENTS_REVIEWED"))
       )
     ) {
       currentCtx.stage = "COLLECTING_DETAILS";
@@ -919,10 +1185,10 @@ export async function POST(req: Request) {
       if (!currentCtx.studentName) {
         return NextResponse.json({
           reply: isHindi
-            ? `**सर्वदा मॉडर्न सेकेंडरी स्कूल** में **${currentCtx.grade}** के लिए दाखिला पंजीकरण:\n\n1. कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** बताएं:`
-            : `Admission registration for **${currentCtx.grade}** at **Sarvada Modern Secondary School**:\n\n1. Please provide the **Student's Full Name**:`,
+            ? `**सर्वदा मॉडर्न सेकेंडरी स्कूल** में **${currentCtx.grade}** के लिए दाखिला पंजीकरण:\n\n1. कृपया **छात्र / छात्रा का पूरा नाम (Student's Full Name)** नीचे टाइप करें (उदाहरण: *Aarav Sharma*):`
+            : `Admission registration for **${currentCtx.grade}** at **Sarvada Modern Secondary School**:\n\n1. Please type the **Student's Full Name** below (for example: *Aarav Sharma*):`,
           sessionContext: currentCtx,
-          suggestedActions: isHindi ? ["छात्र का नाम दर्ज करें"] : ["Enter Student Name"],
+          suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
         });
       }
@@ -935,10 +1201,10 @@ export async function POST(req: Request) {
         }
         return NextResponse.json({
           reply: isHindi
-            ? `बहुत बढ़िया! ${ackText} नोट कर लिया गया है।\n\nकृपया **पिता या माता का पूरा नाम (Father's or Mother's Full Name)** बताएं ताकि आपका एडमिशन फॉर्म पूरा हो सके:`
-            : `Great! Noted student **${currentCtx.studentName}**${currentCtx.phone ? ` and mobile **${currentCtx.phone}**` : ""}.\n\nPlease provide the **Father's or Mother's Full Name**:`,
+            ? `बहुत बढ़िया! ${ackText} नोट कर लिया गया है।\n\n2. कृपया **पिता या माता का पूरा नाम (Father's or Mother's Full Name)** लिखें ताकि आपका एडमिशन फॉर्म पूरा हो सके:`
+            : `Great! Noted student **${currentCtx.studentName}**${currentCtx.phone ? ` and mobile **${currentCtx.phone}**` : ""}.\n\n2. Please type the **Father's or Mother's Full Name** below:`,
           sessionContext: currentCtx,
-          suggestedActions: isHindi ? ["पिता/माता का नाम लिखें"] : ["Enter Parent Name"],
+          suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
         });
       }
@@ -948,10 +1214,10 @@ export async function POST(req: Request) {
       if (!currentCtx.phone || !currentPhoneCheck.valid) {
         return NextResponse.json({
           reply: isHindi
-            ? `छात्र: **${currentCtx.studentName}** | अभिभावक: **${currentCtx.fatherName || currentCtx.parentName}**\n\nएडमिशन अपडेट और स्कूल वेरिफिकेशन के लिए कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`
-            : `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\nPlease enter a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 for admission updates & verification:`,
+            ? `छात्र: **${currentCtx.studentName}** | अभिभावक: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. एडमिशन अपडेट और स्कूल वेरिफिकेशन के लिए कृपया अपना **10 अंकों का सही मोबाइल नंबर** दर्ज करें (6, 7, 8 या 9 से शुरू होने वाला):`
+            : `Student: **${currentCtx.studentName}** | Parent: **${currentCtx.fatherName || currentCtx.parentName}**\n\n3. Please enter your valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 below:`,
           sessionContext: currentCtx,
-          suggestedActions: isHindi ? ["10 अंकों का मोबाइल नंबर दर्ज करें"] : ["Enter 10-digit Mobile Number"],
+          suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
         });
       }
@@ -1094,24 +1360,20 @@ export async function POST(req: Request) {
       });
     }
 
-    // ROUTE 3: AGE ELIGIBILITY CHECK
-    if (
-      currentCtx.dob ||
-      lower.includes("eligible") ||
-      lower.includes("age") ||
-      lower.includes("born") ||
-      lower.includes("dob") ||
-      lower.includes("umra") ||
-      lower.includes("umr") ||
-      lower.includes("patrata")
-    ) {
-      if (currentCtx.dob) {
-        const gradeToTest = currentCtx.grade || "";
+    // ROUTE 3: AGE CRITERIA & ELIGIBILITY CHECK
+    if (shouldRunEligibilityRoute) {
+      const asksCriteriaSpecifically =
+        /\b(?:criteria|chart|rule|rules|limit|age\s*band)\b/i.test(lower) && !hasNewDob;
+
+      if (currentCtx.dob && !asksCriteriaSpecifically) {
+        const gradeToTest = extracted.grade || currentCtx.grade || "";
         const result = checkEligibility(currentCtx.dob, gradeToTest, sessionYear);
         executedTools.push({ name: "checkEligibility", args: { dob: currentCtx.dob, grade: gradeToTest }, result });
 
         currentCtx.stage = "ELIGIBILITY_EVALUATED";
-        currentCtx.grade = result.suggestedClass || result.grade;
+        if (result.suggestedClass || result.grade) {
+          currentCtx.grade = result.suggestedClass || result.grade;
+        }
         currentCtx.calculatedAge = result.calculatedAge.formatted;
         currentCtx.isEligible = result.eligible;
 
@@ -1129,12 +1391,12 @@ export async function POST(req: Request) {
             `• **उम्र के अनुसार सुझाई गई कक्षा (Suggested Class):** 🎓 **${suggestedDisplay}**\n\n` +
             `${result.eligible ? "आपका बच्चा इस कक्षा के लिए पूरी तरह योग्य है।" : result.message}\n` +
             (result.checkAndBalanceNote ? `\n📌 *नोट:* ${result.checkAndBalanceNote}\n` : "") +
-            `\nक्या आप **${result.suggestedClass || result.grade}** के लिए आवश्यक दस्तावेज देखना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं?`;
+            `\nक्या आप **${result.suggestedClass || result.grade}** के लिए आवश्यक दस्तावेज देखना चाहते हैं या एडमिशन इंक्वायरी रजिस्टर करना चाहते हैं? (रजिस्टर करने के लिए *"Yes"* या छात्र का नाम लिखें)`;
 
           return NextResponse.json({
             reply,
             sessionContext: currentCtx,
-            suggestedActions: [`${result.suggestedClass || result.grade} के दस्तावेज`, "एडमिशन फॉर्म भरें", "कार्यालय का पता"],
+            suggestedActions: generateSuggestedActions(currentCtx),
             executedTools,
           });
         }
@@ -1151,7 +1413,7 @@ export async function POST(req: Request) {
           `\n${result.message}\n` +
           (result.suggestion ? `\n💡 ${result.suggestion}\n` : "") +
           (result.checkAndBalanceNote ? `📌 *Verification Note:* ${result.checkAndBalanceNote}\n` : "") +
-          `\nWould you like to review the required documents for **${result.suggestedClass || result.grade}**, or shall we register your admission inquiry?`;
+          `\nWould you like to review the required documents for **${result.suggestedClass || result.grade}**, or say **"Yes"** to register your admission inquiry?`;
 
         return NextResponse.json({
           reply,
@@ -1160,23 +1422,14 @@ export async function POST(req: Request) {
           executedTools,
         });
       } else {
-        if (isHindi) {
-          return NextResponse.json({
-            reply:
-              `सत्र 2027-28 के आयु चार्ट (P/W 2+ से Class 10th 15+) के अनुसार पात्रता और सही कक्षा जानने के लिए, ` +
-              `कृपया बच्चे की **जन्मतिथि (DD-MM-YYYY)** बताएं (और चाहें तो कक्षा का नाम भी लिखें)।`,
-            sessionContext: currentCtx,
-            suggestedActions: ["Play Way (Age 2+)", "Nursery (Age 3+)", "LKG (Age 4+)", "Class 1st (Age 6+)", "Class 2nd to 10th"],
-            executedTools,
-          });
-        }
-
+        const targetGrade = extracted.grade || (asksCriteriaSpecifically ? currentCtx.grade : "") || "";
+        const overviewText = formatAgeCriteriaOverview(targetGrade, isHindi);
         return NextResponse.json({
-          reply:
-            `To check your child's age eligibility and find the exact **Suggested Class** under our 2027-28 Age Chart (P/W 2+ through Class 10th 15+), ` +
-            `please share their **Date of Birth (DD-MM-YYYY)** (and optional target Class).`,
+          reply: overviewText,
           sessionContext: currentCtx,
-          suggestedActions: ["Play Way (Age 2+)", "Nursery (Age 3+)", "LKG (Age 4+)", "Class 1st (Age 6+)", "Class 2nd to 10th"],
+          suggestedActions: isHindi
+            ? ["आवश्यक दस्तावेज", "एडमिशन फॉर्म भरें", "100-पॉइंट क्राइटेरिया"]
+            : ["Required Documents", "Register Admission Inquiry", "100-Point Criteria"],
           executedTools,
         });
       }
@@ -1471,7 +1724,7 @@ export async function POST(req: Request) {
         return NextResponse.json({
           reply: ack,
           sessionContext: currentCtx,
-          suggestedActions: ["हाँ, फॉर्म पूरा करें", "आवश्यक दस्तावेज", "स्कूल का समय व पता"],
+          suggestedActions: generateSuggestedActions(currentCtx),
           executedTools,
         });
       }
@@ -1482,11 +1735,11 @@ export async function POST(req: Request) {
       ack += `at **Sarvada Modern Secondary School**:\n\n`;
 
       if (!currentCtx.studentName) {
-        ack += `Please share the **Student's Full Name**:`;
+        ack += `Please type the **Student's Full Name** below:`;
       } else if (!currentCtx.parentName && !currentCtx.fatherName) {
-        ack += `Please share the **Father's or Mother's Full Name**:`;
+        ack += `Please type the **Father's or Mother's Full Name** below:`;
       } else if (!currentCtx.phone || !validateIndianPhone(currentCtx.phone).valid) {
-        ack += `Please provide a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9:`;
+        ack += `Please enter a valid **10-digit Indian Mobile Number** starting with 6, 7, 8, or 9 below:`;
       } else {
         ack += `Would you like to finalize and submit your admission registration?`;
       }
@@ -1494,7 +1747,7 @@ export async function POST(req: Request) {
       return NextResponse.json({
         reply: ack,
         sessionContext: currentCtx,
-        suggestedActions: ["Submit Inquiry", "Required Documents", "Timings & Location"],
+        suggestedActions: generateSuggestedActions(currentCtx),
         executedTools,
       });
     }

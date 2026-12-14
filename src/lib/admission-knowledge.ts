@@ -217,28 +217,26 @@ export interface AgeEligibilityEvaluation {
   checkAndBalanceNote?: string;
 }
 
-function parseFlexibleDob(dobString: string): Date | null {
-  const trimmed = (dobString || "").trim();
-  let year = 0;
-  let month = 0;
-  let day = 0;
+const MONTH_MAP: Record<string, number> = {
+  jan: 1, january: 1,
+  feb: 2, february: 2,
+  mar: 3, march: 3,
+  apr: 4, april: 4,
+  may: 5,
+  jun: 6, june: 6,
+  jul: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10,
+  nov: 11, november: 11,
+  dec: 12, december: 12,
+};
 
-  const ymd = trimmed.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
-  const dmy = trimmed.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
-  if (ymd) {
-    year = parseInt(ymd[1], 10);
-    month = parseInt(ymd[2], 10);
-    day = parseInt(ymd[3], 10);
-  } else if (dmy) {
-    day = parseInt(dmy[1], 10);
-    month = parseInt(dmy[2], 10);
-    year = parseInt(dmy[3], 10);
-  } else {
-    const parsed = new Date(trimmed);
-    if (Number.isNaN(parsed.getTime())) return null;
-    return new Date(parsed.getFullYear(), parsed.getMonth(), parsed.getDate());
-  }
+function expandTwoDigitYear(yy: number): number {
+  return yy <= 35 ? 2000 + yy : 1900 + yy;
+}
 
+function buildValidatedDate(year: number, month: number, day: number): Date | null {
   if (month < 1 || month > 12 || day < 1 || day > 31 || year < 1995 || year > 2035) {
     return null;
   }
@@ -247,6 +245,153 @@ function parseFlexibleDob(dobString: string): Date | null {
     return null;
   }
   return dt;
+}
+
+/**
+ * Parses DOB strings across YYYY-MM-DD, DD-MM-YYYY, DD/MM/YYYY, DD.MM.YYYY,
+ * 2-digit year DD-MM-YY / DD/MM/YY / DD.MM.YY, and month-name dates ("15 May 2022", "15 May 22").
+ */
+export function parseFlexibleDob(dobString: string): Date | null {
+  const trimmed = (dobString || "").trim();
+  if (!trimmed) return null;
+
+  // 1. ISO-style YYYY-MM-DD / YYYY/MM/DD / YYYY.MM.DD
+  const ymd = trimmed.match(/^(\d{4})[./-](\d{1,2})[./-](\d{1,2})$/);
+  if (ymd) {
+    return buildValidatedDate(
+      parseInt(ymd[1], 10),
+      parseInt(ymd[2], 10),
+      parseInt(ymd[3], 10)
+    );
+  }
+
+  // 2. Indian DD-MM-YYYY / DD/MM/YYYY / DD.MM.YYYY or DD-MM-YY / DD/MM/YY / DD.MM.YY
+  const dmy = trimmed.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);
+  if (dmy) {
+    const rawYear = parseInt(dmy[3], 10);
+    const fullYear = dmy[3].length === 2 ? expandTwoDigitYear(rawYear) : rawYear;
+    return buildValidatedDate(
+      fullYear,
+      parseInt(dmy[2], 10),
+      parseInt(dmy[1], 10)
+    );
+  }
+
+  // 3. Text month: "15 May 2022", "15th May 22", "15-May-2022", "May 15, 2022"
+  const dayMonthYear = trimmed.match(
+    /^(\d{1,2})(?:st|nd|rd|th)?[\s,-]+([a-z]{3,9})[\s,-]+(\d{2}|\d{4})$/i
+  );
+  if (dayMonthYear) {
+    const month = MONTH_MAP[dayMonthYear[2].toLowerCase()];
+    if (month) {
+      const rawYear = parseInt(dayMonthYear[3], 10);
+      const fullYear = dayMonthYear[3].length === 2 ? expandTwoDigitYear(rawYear) : rawYear;
+      return buildValidatedDate(fullYear, month, parseInt(dayMonthYear[1], 10));
+    }
+  }
+
+  const monthDayYear = trimmed.match(
+    /^([a-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,|\s)+(\d{2}|\d{4})$/i
+  );
+  if (monthDayYear) {
+    const month = MONTH_MAP[monthDayYear[1].toLowerCase()];
+    if (month) {
+      const rawYear = parseInt(monthDayYear[3], 10);
+      const fullYear = monthDayYear[3].length === 2 ? expandTwoDigitYear(rawYear) : rawYear;
+      return buildValidatedDate(fullYear, month, parseInt(monthDayYear[2], 10));
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Extracts and normalizes the first valid calendar DOB anywhere inside free text
+ * to ISO YYYY-MM-DD (supporting DD-MM-YY, DD/MM/YY, DD.MM.YY, DD-MM-YYYY, YYYY-MM-DD, and text months).
+ */
+export function extractDobFromText(text: string): string | undefined {
+  if (!text) return undefined;
+
+  const candidates: string[] = [];
+  const patterns = [
+    /\b\d{4}[./-]\d{1,2}[./-]\d{1,2}\b/g,
+    /\b\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})\b/g,
+    /\b\d{1,2}(?:st|nd|rd|th)?[\s,-]+(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)[\s,-]+(?:\d{4}|\d{2})\b/gi,
+    /\b(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+\d{1,2}(?:st|nd|rd|th)?(?:,|\s)+(?:\d{4}|\d{2})\b/gi,
+  ];
+
+  for (const rx of patterns) {
+    const matches = text.match(rx);
+    if (matches) candidates.push(...matches);
+  }
+
+  for (const raw of candidates) {
+    const dt = parseFlexibleDob(raw);
+    if (dt) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * Returns formatted 2027-28 Age & Birth-Year Criteria text for a specific class or full chart.
+ */
+export function formatAgeCriteriaOverview(
+  gradeInput: string = "",
+  isHindi: boolean = false
+): string {
+  const key = normalizeGradeKey(gradeInput);
+  const specific = key ? DOE_AGE_CRITERIA[key] : undefined;
+
+  if (specific) {
+    if (isHindi) {
+      return (
+        `📅 **${specific.grade} — आयु मानदंड (सत्र 2027-28 · 31 मार्च 2027 तक):**\n\n` +
+        `• **न्यूनतम आयु:** ${specific.minAgeYears}+ वर्ष (31 मार्च 2027 को)\n` +
+        `• **जन्म वर्ष (Birth Year Band):** ${specific.birthYearBand}\n` +
+        `• **अनुमत जन्मतिथि सीमा:** **${specific.dobWindow}**\n` +
+        (specific.notes ? `• **विशेष नियम:** ${specific.notes}\n` : "") +
+        `\nयदि आप बच्चे की सटीक आयु और सही कक्षा की जांच करना चाहते हैं, तो कृपया बच्चे की **जन्मतिथि (DD-MM-YY या DD-MM-YYYY, जैसे 15-05-22)** लिखें — या आप दस्तावेज सूची भी देख सकते हैं।`
+      );
+    }
+
+    return (
+      `📅 **${specific.grade} — Official Age Criteria (Session 2027-28 · As on 31st March 2027):**\n\n` +
+      `• **Required Age:** ${specific.minAgeYears}+ years (and under ${specific.maxAgeYears ?? specific.minAgeYears + 1} years as on 31/03/2027)\n` +
+      `• **Birth Year Band:** ${specific.birthYearBand}\n` +
+      `• **Eligible DOB Window:** **${specific.dobWindow}**\n` +
+      (specific.notes ? `• **Note:** ${specific.notes}\n` : "") +
+      `\nShare your child's **Date of Birth** (in any format like \`15-05-22\` or \`15-05-2022\`) for exact eligibility & class confirmation, or let me know if you'd like to view required documents or register.`
+    );
+  }
+
+  if (isHindi) {
+    const lines = AGE_ELIGIBILITY_CHART_2027_28.map(
+      (r) => `• **${r.grade}:** ${r.minAgeYears}+ वर्ष (${r.dobWindow})`
+    ).join("\n");
+    return (
+      `📅 **सर्वदा मॉडर्न सेकेंडरी स्कूल — आयु मानदंड चार्ट (सत्र 2027-28 · 31 मार्च 2027 तक):**\n\n` +
+      `${lines}\n\n` +
+      `सटीक पात्रता और सुझाई गई कक्षा जानने के लिए बच्चे की **जन्मतिथि (जैसे \`15-05-22\` या \`15-05-2022\`)** भेजें, या अपनी इच्छित **कक्षा** बताएं!`
+    );
+  }
+
+  const lines = AGE_ELIGIBILITY_CHART_2027_28.map(
+    (r) => `| **${r.shortLabel || r.grade}** | ${r.minAgeYears}+ yrs | ${r.birthYearBand} | ${r.dobWindow} |`
+  ).join("\n");
+
+  return (
+    `📅 **Official 2027-28 Age Criteria (As on 31st March 2027):**\n\n` +
+    `| Class | Min Age | Birth Year | Eligible DOB Window |\n` +
+    `| :--- | :--- | :--- | :--- |\n` +
+    `${lines}\n\n` +
+    `Share your child's **Date of Birth** (e.g. \`15-05-22\` or \`15-05-2022\`) and I will calculate their exact age and suggest the right class immediately!`
+  );
 }
 
 export function normalizeGradeKey(gradeInput: string): string {
